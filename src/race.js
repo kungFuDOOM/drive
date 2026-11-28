@@ -46,6 +46,9 @@ export function shouldEnterPit(track, car) {
   return crossesPitEntryGate(T, car, u);
 }
 
+/** Shortest time (s) all five start lights stay lit before lights out, so the fifth is always readable. */
+export const LIGHTS_HOLD = 0.6;
+
 /** Narrow pit-mouth gate used for unsolicited player entry. */
 export function crossesPitEntryGate(T, car, u = wrapDelta(car.s, T.length)) {
   const PIT = T.pit;
@@ -83,7 +86,7 @@ export class Race {
     this.diff = DIFFICULTY[opts.difficulty] || DIFFICULTY.normal;
     this.laps = this.solo ? Infinity : clamp(opts.laps || 3, 1, 9);
     this.phase = 'countdown'; // countdown | racing | done
-    this.timer = this.solo ? 1.6 : 0; this.time = 0; this.goHold = this.solo ? 0 : 0.2 + this.rng() * 1.0; // random 0.2-1.2 s hold after the 5th light
+    this.timer = this.solo ? 1.6 : 0; this.time = 0; this.goHold = this.solo ? LIGHTS_HOLD : LIGHTS_HOLD + this.rng() * 0.6; // all five stay lit this long (race: random 0.6-1.2 s)
     this.lights = 0; this.goFlash = 0;
     this.rain = 0; this.rainTarget = 0; this.wetness = 0;
     this.rainAt = opts.weather === 'rain' ? 0.5 : (opts.weather === 'dry' || this.solo) ? Infinity
@@ -185,13 +188,15 @@ export class Race {
   // ---- main step ----
   step(dt) {
     if (this.phase === 'countdown') {
-      // five red lights, one per second (t=0..4 s), then a random hold (0.2-1.2 s), then lights out = GO. Nobody moves before that.
+      // five red lights, one per second (t=0..4 s; time trial starts at t=1.6 with two lit), then all five hold (race: random 0.6-1.2 s,
+      // time trial: 0.6 s), then lights out = GO. Nobody moves before that.
+      const before = this.timer;
       this.timer += dt;
       this.lights = Math.min(5, Math.floor(this.timer) + 1);
       if (this.timer >= 4 + this.goHold) { this.phase = 'racing'; this.lights = 0; this.goFlash = 1.6; this.events.push({ type: 'go' }); }
       else if (Math.floor(this.timer) !== Math.floor(this.timer - dt) && this.timer < 5) this.events.push({ type: 'light', n: this.lights });
       this._interpolatePoseOnly();
-      this._weather(dt);
+      if (!this.solo || before < 4) this._weather(dt); // the time-trial hold adds no weather: conditions at GO are fixed
       return;
     }
     this.time += dt;
