@@ -1,6 +1,6 @@
 // Golden player trace: a fixed, open-loop input script driven through the human branch of Race._stepCar in time-trial mode.
 // Used by playerTrace.test.js to prove AI work never changes player physics. Pure function of (track, weather).
-import { Race, seededRandom } from './race.js';
+import { Race, seededRandom, LIGHTS_HOLD } from './race.js';
 
 /** Scripted inputs at time t (s after the countdown starts): throttle/brake phases and steering sweeps. */
 export function scriptedInput(t, inp) {
@@ -37,9 +37,11 @@ export function playerTrace(track, weather = 'dry', seconds = 60, script = 'open
   if (weather === 'rain') race.setRain(true);
   const p = race.player, dt = 1 / 60, out = [];
   let t = 0, next = seconds / 10;
+  // the script clock waits out the time-trial all-lights hold (the cars are static), so inputs line up with GO as in the golden capture
+  let wait = Math.round(LIGHTS_HOLD / dt);
   while (race.time < seconds - 1e-9) {
     if (script === 'lapping') lappingInput(track, p, p.input); else scriptedInput(t, p.input);
-    race.step(dt); race.events.length = 0; t += dt;
+    race.step(dt); race.events.length = 0; if (wait > 0) wait--; else t += dt;
     if (race.phase === 'racing' && race.time >= next - 1e-9) { out.push([p.x, p.z, p.theta, p.v]); next += seconds / 10; }
   }
   return out;
