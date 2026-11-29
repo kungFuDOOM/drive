@@ -5,6 +5,7 @@ import { publicName } from './identity.js';
 const time = (ms) => formatTime(ms / 1000);
 
 export const BOARD_LIMIT = 25; // rows asked for
+export const PAST_CLOSED = 'Past leaderboards are private. Only your own result is shown.';
 export const NOT_ON_BOARD = 'Not on the board yet — your first lap today counts';
 
 /**
@@ -17,12 +18,12 @@ export function leaderboardView(result, offBoard = NOT_ON_BOARD) {
   if (!result.ok) {
     return { state: 'error', rows: [], note: result.offline ? 'Offline. Your times are still saved on this device.' : 'Leaderboard unavailable. Try again later.', you: '', mine: null };
   }
-  const { top, me, total } = result.data;
+  const { top, me, total, closed } = result.data; // closed: a past day, where the server returns only `me`
   return {
     state: 'ok',
     rows: top.map((r) => ({ rank: String(r.rank), name: publicName(r.name), time: time(r.time_ms), me: !!r.me })),
-    note: top.length ? '' : 'No official times yet — be the first!',
-    you: me ? `YOU #${me.rank} of ${total}  ·  ${time(me.time_ms)}` : offBoard,
+    note: closed ? PAST_CLOSED : top.length ? '' : 'No official times yet — be the first!',
+    you: me ? `YOU #${me.rank}${total == null ? '' : ` of ${total}`}  ·  ${time(me.time_ms)}` : offBoard,
     mine: me && !top.some((r) => r.me) ? { rank: String(me.rank), name: publicName(me.name), time: time(me.time_ms), me: true } : null,
   };
 }

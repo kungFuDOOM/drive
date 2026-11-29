@@ -1,0 +1,94 @@
+// admin.html: the owner's Drive page (track tester, stats, a day's runs, action log). Not linked from the game.
+// Sign-in is an email link to an existing account listed in pokejam_admins; the database checks every call
+// (migration 20261128_drive_admin.sql). The session has its own storage key, apart from the game.
+import { createClient } from '@supabase/supabase-js';
+import './admin.css';
+import { API_BASE, API_KEY } from '../daily/api.js';
+import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
+import { addDays, dayId } from '../daily/date.js';
+import { esc } from '../html.js';
+import { adminGate, sendLink } from './auth.js';
+import { TURNSTILE_KEY, mountCaptcha } from './captcha.js';
+import { scheduleAhead, trackList } from './trackList.js';
+import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
+
+const root = document.querySelector('#admin');
+const sb = createClient(API_BASE.replace(/\/rest\/v1$/, ''), API_KEY, { auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
+
+const shell = (inner) => { root.innerHTML = `<main><header><h1>Drive admin</h1><span data-who></span></header>${inner}</main>`; };
+const signOutButton = () => root.querySelector('[data-out]')?.addEventListener('click', () => sb.auth.signOut().then(() => location.reload()));
+
+function signIn() {
+  shell(`<form data-form><p>Admins only. Enter your email and we'll send you a sign-in link.</p>
+    <input type="email" name="email" required autocomplete="email" aria-label="Email"> <button class="btn" type="submit">Send link</button>
+    <div data-captcha></div><p class="note" data-msg role="status"></p></form>`);
+  const form = root.querySelector('[data-form]'), msg = root.querySelector('[data-msg]');
+  const captcha = mountCaptcha(root.querySelector('[data-captcha]'));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (TURNSTILE_KEY && !captcha()) { msg.textContent = 'Complete the bot check first.'; return; }
+    const { error } = await sendLink(sb, new FormData(form).get('email'), location.origin + location.pathname, captcha());
+    captcha.reset();
+    msg.textContent = error ? `Couldn't send it: ${error.message}` : 'Check your email for the sign-in link.';
+  });
+}
+
+function dashboard(email) {
+  const today = dayId(Date.now()), yesterday = addDays(today, -1);
+  shell(`<nav><button data-tab="tracks">Tracks</button><button data-tab="stats">Stats</button><button data-tab="runs">Runs</button><button data-tab="log">Log</button></nav>
+    <div data-filter="stats"><label>Last <select data-days><option>7</option><option selected>30</option><option>90</option><option>365</option></select> days</label></div>
+    <div data-filter="runs"><label>Day (Pacific) <input type="date" data-day value="${yesterday}" max="${addDays(today, 1)}"></label>
+      <p class="note">Opens on yesterday. A day still takes late laps until 00:15 Pacific the next morning, so check again after that for the final list.</p></div>
+    <section data-body></section>`);
+  root.querySelector('[data-who]').innerHTML = `${esc(email)} <button class="btn" data-out>Sign out</button>`;
+  signOutButton();
+  const body = root.querySelector('[data-body]'), days = root.querySelector('[data-days]'), day = root.querySelector('[data-day]');
+  const call = async (fn, args) => {
+    const { data, error } = await sb.rpc(fn, args);
+    if (error) throw new Error(error.message);
+    return data;
+  };
+  const list = trackList(today);
+  let tab = 'tracks', ask = 0;
+  const views = {
+    tracks: async () => tracksHtml(await list),
+    stats: async () => statsHtml(await call('drive_admin_stats', { p_days: Number(days.value) }), scheduleAhead(today), await names()),
+    runs: async () => { const id = day.value || yesterday; return runsHtml(id, await call('drive_admin_runs', { p_day_id: id }), await names()); },
+    log: async () => logHtml(await call('drive_admin_history', { p_limit: 100 })),
+  };
+  const names = async () => new Map((await list).map((t) => [t.id, t.name]));
+  async function show() {
+    const mine = ++ask;
+    for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === tab);
+    for (const el of root.querySelectorAll('[data-filter]')) el.hidden = el.dataset.filter !== tab;
+    body.innerHTML = '<p class="note">Loading…</p>';
+    let html;
+    try { html = await views[tab](); } catch (e) { html = `<p class="note">Couldn't load: ${esc(e.message)}</p>`; }
+    if (mine === ask) body.innerHTML = html;
+  }
+  for (const b of root.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { tab = b.dataset.tab; show(); });
+  days.addEventListener('change', show);
+  day.addEventListener('change', show);
+  body.addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const { act, run, name } = b.dataset;
+    const question = { hide: `Hide this run by ${name} from the leaderboards and replays?`, restore: `Restore this run by ${name}?`, name: `Rename every run by this player (${name}) to "Driver"? This can't be undone here.` }[act];
+    if (!confirm(question)) return;
+    b.disabled = true;
+    try {
+      if (act === 'name') await call('drive_admin_reset_name', { p_run_id: Number(run) });
+      else await call('drive_admin_set_hidden', { p_run_id: Number(run), p_hidden: act === 'hide' });
+      await show();
+    } catch (x) { alert(`Didn't work: ${x.message}`); b.disabled = false; }
+  });
+  show();
+}
+
+const gate = await adminGate(sb);
+if (gate.state === 'signin') signIn();
+else if (gate.state === 'ok') dashboard(gate.email);
+else {
+  shell(`<p class="note">${gate.state === 'denied' ? `${esc(gate.email || 'This account')} isn't an admin.` : `Couldn't check this account: ${esc(gate.error)}`}</p><button class="btn" data-out>Sign out</button>`);
+  signOutButton();
+}

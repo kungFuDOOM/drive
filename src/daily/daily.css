@@ -296,3 +296,7 @@
   .replay .btn { padding-inline: 6px; }
   #repScrub { flex-basis: 100%; order: -1; }
 }
+
+/* admin test sessions (testMode.js): always on top, never in the way of the controls */
+.test-banner { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 100vw; box-sizing: border-box; padding: 3px 12px; background: repeating-linear-gradient(45deg, #ffe14a 0 10px, #ffb000 10px 20px); color: #15151a; font: bold 12px/1.4 system-ui, sans-serif; text-align: center; pointer-events: none; }
+.test-banner.hidden, #replay.signed-in :is(#repKey, #repLoad, #repForget, label[for="repKey"]) { display: none; }

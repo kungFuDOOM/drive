@@ -19,7 +19,7 @@ const RELOCATE_M = 30;   // a pose this far from its hinted track sample is sear
 
 /** loadMap(map): show that day's circuit and weather, and return the Track. */
 export function createReplayUi({ $, api, storage, scene, camera, loadMap, onExit }) {
-  let dayId = null, session = 0, track = null, cars = null, runs = [], clock = null, bounds = null;
+  let dayId = null, source = null, session = 0, track = null, cars = null, runs = [], clock = null, bounds = null;
   let follow = -1, names = true, snap = true, labels = [], rows = [], hints = [];
   const eye = new THREE.Vector3(), look = new THREE.Vector3(), v = new THREE.Vector3();
   const goal = new THREE.Vector3(), _pose = {}, _car = {}, _road = { y: 0, pitch: 0, roll: 0 };
@@ -41,15 +41,16 @@ export function createReplayUi({ $, api, storage, scene, camera, loadMap, onExit
     const mine = ++session;
     $('repLoad').disabled = true;
     $('repGateMsg').textContent = 'Loading…';
-    const result = await api.adminReplay(key, dayId);
+    const result = await (source ? source() : api.adminReplay(key, dayId));
     if (mine !== session) return; // left, or asked again, while waiting
     if (!result.ok) {
+      if (source) { showGate(result.offline ? 'Offline: could not reach the server.' : `Could not load: ${result.error}`); return; }
       const wrong = result.error === 'forbidden';
       if (wrong && key === saved()) forget();
       showGate(wrong ? 'WRONG KEY. Nothing was loaded.' : result.offline ? 'Offline: could not reach the server.' : `Could not load: ${result.error}`);
       return;
     }
-    remember(key);
+    if (!source) remember(key);
     start(result.data);
   }
 
@@ -203,15 +204,16 @@ export function createReplayUi({ $, api, storage, scene, camera, loadMap, onExit
   });
 
   return {
-    /** The screen is already shown by the caller. */
-    open(id) {
+    /** The screen is already shown by the caller. `from`: load rows with this instead of asking for the owner key. */
+    open(id, from = null) {
       stop();
-      dayId = id; session++;
+      dayId = id; source = from; session++;
+      $('replay').classList.toggle('signed-in', !!from); // hides the key controls
       const map = dailyMap(id);
       for (const el of document.querySelectorAll('[data-rep-title]')) el.textContent = `${formatDay(id)}  ·  ${trackDef(map.trackId).name.toUpperCase()}  ·  ${twistLabel(map)}`;
-      const key = saved();
+      const key = from ? '' : saved();
       showGate();
-      if (key) load(key);
+      if (key || from) load(key);
     },
     close() { session++; stop(); },
     update,
