@@ -496,6 +496,15 @@ body:not(.touch) .help-touch { display: none; }
 .broadcast-settings .voice-value { min-width: 4.2em; text-align: right; color: #d6e8fb; font-size: 10px; }
 .broadcast-settings button.sel { background: linear-gradient(180deg, #3c3420, #221c10); color: var(--gold); border-color: var(--gold); }
 .broadcastRowSpacer { display: none; }
+/* Race music gets its own full line: the intro / voice / volume line has no room left on phones. */
+#menu .settings.race-settings #rowBroadcast { flex-wrap: wrap; row-gap: 4px; }
+#menu .settings.race-settings #rowBroadcast #voiceLevel { flex: 1 1 0; width: 0; }
+#menu .settings.race-settings #optRaceMusic { flex: 1 0 100%; }
+/* Short landscape has width to spare but no height: one line, so the toggle stays in view. */
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) {
+  #menu .settings.race-settings #rowBroadcast { flex-wrap: nowrap; }
+  #menu .settings.race-settings #optRaceMusic { flex: 0 0 auto; }
+}
 
 /* Pre-race movie: CSS shapes and pixel type layered over the real rendered circuit. */
 #broadcastIntro, #voiceCaption { font-family: "DrivePixel", "Courier New", ui-monospace, monospace; font-weight: 400; letter-spacing: .06em; }

@@ -274,7 +274,7 @@ function startRace(o = {}) {
   Object.assign(ov, { x: p.x, y: p.y, z: p.z, yaw: p.theta, xV: 0, yV: 0, zV: 0, lastX: undefined }); shadowCad.force();
   resnap(); acc = 0;
   paintHudNow();
-  audio.init(); syncMusic();
+  audio.init(); audio.newRace(); syncMusic();
   setAutopilot(false); setMsg(race.solo ? 'GET READY' : 'GET READY', 3);
   if (cutsceneDuration(opts.mode, opts) > 0) beginIntro();
   voice.setSettings(opts);
@@ -307,7 +307,14 @@ function applyBroadcastControls() {
   $('voiceLevel').setAttribute('aria-valuetext', Math.round(opts.voiceVolume * 100) + ' percent');
   $('voiceLevelValue').textContent = off ? 'MUTED' : Math.round(opts.voiceVolume * 100) + '%';
   voice.setSettings(opts);
+  for (const id of ['optRaceMusic', 'pRaceMusic']) {
+    $(id).textContent = audio.raceMusic ? 'RACE MUSIC ON' : 'RACE MUSIC OFF';
+    $(id).setAttribute('aria-pressed', String(audio.raceMusic));
+  }
+  $('optRaceMusic').classList.toggle('sel', audio.raceMusic);
 }
+function toggleRaceMusic() { audio.setRaceMusic(!audio.raceMusic); syncMusic(); applyBroadcastControls(); }
+for (const id of ['optRaceMusic', 'pRaceMusic']) $(id).addEventListener('click', toggleRaceMusic);
 function applyVibration() {
   const on = !!opts.vibration;
   if ($('optVibe')) seg('optVibe').forEach((b) => b.classList.toggle('sel', (b.dataset.v === 'on') === on));
@@ -1568,8 +1575,8 @@ let last = performance.now(), acc = 0, alpha = 1;
 const perfMem = performance.memory || null; // Chrome only: lets perfStats() report JS-heap growth per frame
 let viewPlayer = null; // player as rendered this frame (interpolated x/y/z/theta; everything else live)
 const resnap = () => { if (race) { for (const c of race.cars) snapshot(c); alpha = 1; } };
-/** Loop on menus and other non-race screens. Off for the intro, countdown, driving and pause. Does not rewind the phrase. */
-function syncMusic() { const on = musicForState(state); if (audio.music !== on) audio.music = on; }
+/** Menu loop on non-race screens, race loop from GO, held while paused, off for the intro and countdown. */
+function syncMusic() { audio.setMusic(musicForState(state, race?.phase)); }
 function frame(now) {
   pollFrontPad(now);
   syncMusic();
