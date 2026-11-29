@@ -12,6 +12,9 @@
 
 export const DAILY_ONLY_TRACKS = {
   'elsol': () => import('./elsol.js'),
+  'gantry': () => import('./gantry.js'),
+  'cider': () => import('./cider.js'),
+  'petalstone': () => import('./petalstone.js'),
   // 'harbourloop': () => import('./harbourloop.js'),
 };
 

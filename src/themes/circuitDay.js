@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { smoothstep, lerp, wrapDelta, clamp } from '../physics.js';
 import { TEAMS } from '../teams.js';
 import { volcanoHorizon } from './fiestaScenery.js';
+import { kit } from './sceneryKit.js';
 import { broadleaf, conifer, palm, shrub, cactus, tuft, farTree, leafAtlas, cardSided } from './foliage.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
@@ -77,6 +78,7 @@ export function startPodColor(lit, anyOn) {
 
 /** Pit-lane colours and a few structural flags. Geometry stays in the shared facade / prop meshes. */
 function pitLook(S) {
+  if (S.pit) return S.pit;
   switch (S.name) {
     case 'desertNight':
       return { wall: 0xc4956a, plinth: 0x8a5a32, upper: 0xd7b07a, roof: 0x6e4030, fascia: 0x4a2c1c, accent: 0xe8c070, door: 0x3a2418, trim: 0xf3e2c4, awning: 0xc45c38, canopy: 0xe6d2a4, crenel: false, snow: false, neon: false, glow: 0xe8a050 };
@@ -1341,7 +1343,15 @@ export function createCircuitDay(styleOverrides) {
         got++;
       }
     }
-    if (S.scenery) extras = S.scenery({ T, S, group, keep, std, addMesh, stand, sectorize });
+    if (S.scenery) {
+      // site(): corridor-check and claim a round footprint for a scenery prop; its lowest ground height, or null
+      // checked = the caller already ran free() on a multi-circle footprint, whose circles overlap each other
+      const site = (kind, x, z, r, checked = false) => {
+        if ((!checked && !free(x, z, r * 0.8)) || !tryPlace(kind, x, z, null, r)) return null;
+        reserve(x, z, r * 0.8); return lastGround.lo;
+      };
+      extras = S.scenery({ T, S, group, keep, std, addMesh, stand, sectorize, site, free, groundAt: gy });
+    }
     addMesh(props, mats.walls, 'props', true, true);
     if (neonStrips.length) {
       const mesh = new THREE.InstancedMesh(BOX, keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.2, 3.2) })), neonStrips.length);
@@ -1647,9 +1657,13 @@ export function createCircuitDay(styleOverrides) {
           [broadleaf(vs(), { h: 6.8, r: 2.2, squash: 0.95 }), broadleaf(vs(), { h: 7.4, r: 2.0, squash: 1.1 })],
           [broadleaf(vs(), { h: 6.4, r: 2.4, squash: 0.85 }), broadleaf(vs(), { h: 7.0, r: 2.1, squash: 1.0 })],
         ],
+        autumn: [
+          [broadleaf(vs(), { h: 6.2, r: 2.9, squash: 0.72 }), broadleaf(vs(), { h: 7.2, r: 2.7, squash: 0.85 }), broadleaf(vs(), { h: 5.4, r: 2.4, squash: 0.8 })],
+          [broadleaf(vs(), { h: 8.0, r: 2.4, squash: 1.1 }), broadleaf(vs(), { h: 7.0, r: 3.0, squash: 0.7 }), broadleaf(vs(), { h: 6.4, r: 2.2, squash: 1.0 })],
+        ],
       }[S.trees] || null;
       const variants = sp;
-      const lod = S.trees === 'temperate' || S.trees === 'alpine' || S.trees === 'forest';
+      const lod = S.trees === 'temperate' || S.trees === 'autumn' || S.trees === 'alpine' || S.trees === 'forest';
       // every variant gets its own far stand-in built from the same dims, so the distance swap keeps the tree's height and spread
       const farG = lod ? new Map(variants.flat().map((v, i) => [v, farTree(v.species, { ...v.dims, seed: i + 1 })])) : null;
       const types = [];
@@ -1727,7 +1741,7 @@ export function createCircuitDay(styleOverrides) {
     }
     // ---- ground cover: grass / dry-scrub tufts beyond the barriers (never on the run-off), density follows the quality preset ----
     {
-      const cnt = { temperate: 2600, coastal: 2000, forest: 2600, alpine: 700, desert: 900, street: 0 }[S.trees] ?? 0;
+      const cnt = { temperate: 2600, autumn: 2400, coastal: 2000, forest: 2600, alpine: 700, desert: 900, street: 0 }[S.trees] ?? 0;
       if (cnt) {
         mats.grass = keep(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.4, roughness: 0.9 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true })));
         const tm = new THREE.InstancedMesh(keep(tuft((tr.seed ?? 7) * 5 + 1).cards), mats.grass, cnt);
@@ -1914,7 +1928,8 @@ export function createCircuitDay(styleOverrides) {
       const pos = [], col = [], uv = [];
       const pushV = (x, y, z, c, u = 0, v = 0) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); uv.push(u, v); };
       const wet = (x, z) => S.sea && S.sea.mask(x, z) > 0.25;
-      if (kind === 'volcano') volcanoHorizon((x, y, z, c) => pushV(x, y, z, c), mx, mz, haze);
+      if (typeof kind === 'function') kind(kit({ T, keep, std, group }).ring, (x, y, z, c) => pushV(x, y, z, c), mx, mz, haze); // a theme's own silhouettes
+      else if (kind === 'volcano') volcanoHorizon((x, y, z, c) => pushV(x, y, z, c), mx, mz, haze);
       else if (kind === 'city') {
         // skyline: flat building slabs facing the circuit, window texture (lit windows stay below the bloom threshold)
         const HR = rng(91), skyB = C(S.sky.bot);

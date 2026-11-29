@@ -10,6 +10,9 @@ export const THEME_TAGS = {
   desertNight: { id: 'desert-night', label: 'DESERT NIGHT', road: '#e0b15a', ink: '#1a1208' },
   neonStreet: { id: 'neon', label: 'NEON', road: '#ff5ad4', ink: '#7af6ff' },
   fiesta: { id: 'fiesta', label: 'FIESTA', road: '#ff9a1f', ink: '#7ff0e4' },
+  spaceport: { id: 'launch', label: 'LAUNCH', road: '#ffd0b0', ink: '#2b2f78' },
+  orchard: { id: 'autumn', label: 'AUTUMN', road: '#f0a030', ink: '#3a1408' },
+  capital: { id: 'blossom', label: 'BLOSSOM', road: '#ffc4da', ink: '#24406c' },
   coastal: { id: 'coast', label: 'COAST', road: '#ecd7a4', ink: '#1d6a78' },
 };
 
