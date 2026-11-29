@@ -1,9 +1,8 @@
 // Web Audio adapter for the bundled, pre-rendered VO. This file contains no API key or provider endpoint.
 export class BroadcastAudio {
-  constructor(engine, { fetchClip = (...args) => fetch(...args), baseUrl = '/drive/' } = {}) {
+  constructor(engine, { fetchClip = (...args) => fetch(...args), baseUrl = import.meta.env?.BASE_URL || '/' } = {}) {
     this.engine = engine;
-    this.locationHost = typeof location !== 'undefined' ? location.host : '';
-    this.baseUrl = baseUrl || (this.locationHost.startsWith('127.0.0.1:4177') ? '/' : '/drive/');
+    this.baseUrl = baseUrl || '/';
     this.fetchClip = fetchClip;
     this.volume = 0.75; this.muted = false;
     this.cache = new Map(); this.pending = new Map(); this.channelPending = { announcer: 0, engineer: 0 }; this.active = { announcer: null, engineer: null };
@@ -54,12 +53,7 @@ export class BroadcastAudio {
     if (this.cache.has(id)) return this.cache.get(id);
     if (this.pending.has(id)) return this.pending.get(id);
     const job = (async () => {
-      let response = await this.fetchClip(this.url(id));
-      if (!response.ok && this.baseUrl !== '/' && typeof window !== 'undefined') {
-        // The development copy of this same box can serve public/ at the root.
-        const local = `${location.protocol}//${location.host}/audio/vo/${id}.mp3`;
-        response = await this.fetchClip(local);
-      }
+      const response = await this.fetchClip(this.url(id));
       if (!response.ok) throw new Error('Clip unavailable');
       const data = await response.arrayBuffer();
       const buffer = await this.ctx.decodeAudioData(data);

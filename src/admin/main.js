@@ -7,7 +7,7 @@ import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabaseConfig.js';
 import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
 import { addDays, dayId } from '../daily/date.js';
 import { esc } from '../html.js';
-import { adminGate, sendLink } from './auth.js';
+import { adminGate, adminRedirect, sendLink } from './auth.js';
 import { TURNSTILE_KEY, mountCaptcha } from './captcha.js';
 import { scheduleAhead, trackList } from './trackList.js';
 import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
@@ -28,7 +28,7 @@ function signIn() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (TURNSTILE_KEY && !captcha()) { msg.textContent = 'Complete the bot check first.'; return; }
-    const { error } = await sendLink(sb, new FormData(form).get('email'), location.origin + location.pathname, captcha());
+    const { error } = await sendLink(sb, new FormData(form).get('email'), adminRedirect(location), captcha());
     captcha.reset();
     msg.textContent = error ? `Couldn't send it: ${error.message}` : 'Check your email for the sign-in link.';
   });

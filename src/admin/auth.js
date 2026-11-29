@@ -13,6 +13,10 @@ export async function adminGate(sb) {
 }
 
 /** A magic link, for accounts that already exist: this page never makes one. */
+// The emailed link always returns to the live admin page, except when working locally.
+export const adminRedirect = ({ hostname, origin, pathname }) =>
+  ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? origin + pathname : 'https://drivegp.xyz/admin.html';
+
 export const sendLink = (sb, email, redirectTo, captchaToken) => sb.auth.signInWithOtp({
   email, options: { shouldCreateUser: false, emailRedirectTo: redirectTo, ...(captchaToken ? { captchaToken } : {}) },
 });

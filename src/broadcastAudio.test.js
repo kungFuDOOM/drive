@@ -44,11 +44,11 @@ describe('bundled Web Audio engine integration', () => {
     expect(vo.radio.frequency.value).toBeGreaterThan(900);
   });
 
-  it('uses the production /drive/ path even when the tool runs against Vite dev at root', async () => {
+  it('loads clips from the site root by default', async () => {
     const { vo, fetchClip } = fixture();
     await vo.play({ ...cue, channel: 'announcer', id: 'announcer_intro' });
-    expect(fetchClip).toHaveBeenCalledWith('/drive/audio/vo/announcer_intro.mp3');
-    expect(vo.url('a')).toBe('/drive/audio/vo/a.mp3');
+    expect(fetchClip).toHaveBeenCalledWith('/audio/vo/announcer_intro.mp3');
+    expect(vo.url('a')).toBe('/audio/vo/a.mp3');
   });
 
   it('reserves a busy channel while decoding, skips on stop, and resolves failures to caption-only', async () => {
