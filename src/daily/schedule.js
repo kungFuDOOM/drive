@@ -22,6 +22,7 @@ export const ROTATIONS = [
  */
 export const FIXED_DAYS = [
   // { day: '2026-11-28', trackId: 'harbourloop', twist: 'dry' },
+  { day: '2026-12-03', trackId: 'elsol' },
 ];
 
 /** Daily #1. */
