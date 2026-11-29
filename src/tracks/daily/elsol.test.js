@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import marigold from './marigold.js';
+import elsol from './elsol.js';
 import { Track } from '../../track.js';
 import { TRACKS } from '../index.js';
 import { carPose } from '../../pose.js';
 import { Race, seededRandom } from '../../race.js';
 import { createTheme } from '../../themes/index.js';
 
-const T = new Track(marigold);
+const T = new Track(elsol);
 
-describe('daily map marigold', () => {
+describe('daily map elsol', () => {
   it('banks one long right-hander: the inside edge stays put and the outside rises', () => {
     let turn = 0, peak = 0;
     for (let i = 0; i < T.n; i++) if (T.bank[i] > 0.02) { turn -= T.kappa[i] * T.ds; if (T.bank[i] > T.bank[peak]) peak = i; }
@@ -48,9 +48,9 @@ describe('daily map marigold', () => {
   it('its theme builds, animates and disposes, with the bowl stands in and no prop on the road', () => {
     const ctx = new Proxy({}, { get: (t, k) => (k === 'measureText' ? () => ({ width: 10 }) : () => {}), set: () => true });
     globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, style: {} }) };
-    const scene = new THREE.Scene(), theme = createTheme(marigold.theme);
+    const scene = new THREE.Scene(), theme = createTheme(elsol.theme);
     theme.build(scene, T);
-    expect(theme.name).toBe(marigold.theme);
+    expect(theme.name).toBe(elsol.theme);
     expect(theme.placements.filter((p) => p.kind === 'stand').length).toBeGreaterThan(10);
     for (const name of ['marigolds', 'bunting', 'balloon', 'confetti', 'horizon']) expect(scene.getObjectByName(name), name).toBeTruthy();
     const bad = theme.placements.filter((p) => !p.exempt && p.r != null && T.clearance(p.x, p.z) - p.r < 0.5);

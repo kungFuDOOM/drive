@@ -1,4 +1,4 @@
-// Theme "Fiesta" (daily map `marigold`): golden afternoon on a high plateau. Terracotta and turquoise grandstands, marigold
+// Theme "Fiesta" (daily map `elsol`): golden afternoon on a high plateau. Terracotta and turquoise grandstands, marigold
 // banks, paper-flag bunting, confetti, hot-air balloons and hazy purple volcanoes on the horizon.
 // Same interface as circuitDay (it is the shared environment builder with a fiesta style).
 import { createCircuitDay } from './circuitDay.js';

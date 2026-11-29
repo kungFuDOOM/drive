@@ -1,5 +1,5 @@
-// Daily map `marigold`: a daily-only ROAD COURSE on a high plateau at fiesta time (original). It is not an oval; its bowl
-// is the packed stadium around The Sunwheel, a banked 215° right-hander. A very long pit straight, a heavy stop into a
+// Daily map `elsol`: a daily-only ROAD COURSE on a high plateau at fiesta time (original). Despite "Speedway" it is not an oval. Its
+// signature is a packed stadium around The Sunwheel, a banked 215° right-hander. A very long pit straight, a heavy stop into a
 // three-part chicane, a quick flat middle, a plunge into the bowl and a slingshot back to the final corner.
 // control points: [x, y(elevation), z, halfWidth, runoff]
 const CP = [
@@ -24,8 +24,8 @@ const CP = [
 ];
 const M = CP.length;
 export default {
-  id: 'marigold',
-  name: 'Marigold Bowl', // the player-facing display name: change it here only (every screen reads track.name)
+  id: 'elsol',
+  name: 'El Sol Speedway', // the player-facing display name: change it here only (every screen reads track.name)
   blurb: 'Fiesta road course on a high plateau: a huge straight, a triple chicane and The Sunwheel, a banked stadium sweeper.',
   theme: 'fiesta',
   seed: 71,
