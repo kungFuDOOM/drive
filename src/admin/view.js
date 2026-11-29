@@ -32,7 +32,8 @@ export function statsHtml(stats, ahead, names) {
 /** rows: drive_admin_runs, fastest first. */
 export function runsHtml(dayId, rows, names) {
   const shown = rows.filter((r) => !r.hidden).length;
-  return `<p>${rows.length} run${rows.length === 1 ? '' : 's'}${rows.length > shown ? ` (${rows.length - shown} hidden)` : ''} ${shown ? link(replayHref(dayId), 'Replay the day') : ''}</p>${table(
+  return `<p>${rows.length} run${rows.length === 1 ? '' : 's'}${rows.length > shown ? ` (${rows.length - shown} hidden)` : ''} ${shown ? link(replayHref(dayId), 'Replay the day') : ''}
+    <button class="btn rec" data-video="${esc(dayId)}"${shown ? '' : ' disabled title="No visible runs to record"'}>● Record video</button></p>${table(
     ['Name', 'Player', 'Time', 'Track', 'Twist', 'Official', 'Sent (Pacific)', ''],
     rows.map((r) => `<tr class="${r.hidden ? 'hidden-run' : ''}"><td><strong>${esc(r.name)}</strong></td><td><small>${esc(r.player)}</small></td><td class="num">${time(r.time_ms)}</td>
       <td>${esc(names.get(r.track_id) ?? r.track_id)}</td><td>${esc(r.twist)}</td><td>${r.official ? 'official' : '—'}${r.hidden ? ' · HIDDEN' : ''}</td><td>${esc(clock(r.created_at))}</td>
