@@ -30,10 +30,16 @@ describe('engine loudness', () => {
   });
 });
 
-describe('music during a race', () => {
-  it('plays on menus and results, and is off for the intro, countdown, driving and pause', () => {
-    for (const s of ['menu', 'results', 'career', 'standings', 'editor', 'upgrades', 'recruit']) expect(musicForState(s)).toBe(true);
-    for (const s of ['racing', 'paused', 'cinematic']) expect(musicForState(s)).toBe(false);
+describe('music for each screen', () => {
+  it('plays the menu track on menus and results', () => {
+    for (const s of ['menu', 'results', 'career', 'standings', 'editor', 'upgrades', 'recruit', 'replay']) expect(musicForState(s, 'done')).toBe('menu');
+  });
+  it('waits for GO, plays through the race, holds on pause and is off for the intro', () => {
+    expect(musicForState('racing', 'countdown')).toBe('off');
+    expect(musicForState('racing', 'racing')).toBe('race');
+    expect(musicForState('racing', 'done')).toBe('race');
+    expect(musicForState('paused', 'racing')).toBe('hold');
+    expect(musicForState('cinematic', 'countdown')).toBe('off');
   });
 });
 

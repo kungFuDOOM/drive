@@ -1,6 +1,6 @@
-// WebAudio: engine tone, tiny chiptune loop, beeps. Created lazily on first user gesture.
+// WebAudio: engine tone, soundtrack, beeps. Created lazily on first user gesture.
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
-// Chill lo-fi loop: 84 BPM, 4 chords x 1 bar per section, 4 sections (16 bars, ~46 s) before it repeats.
+// Fallback only (soundtrack file failed to load). Chill lo-fi loop: 84 BPM, 4 chords x 1 bar per section, 4 sections (16 bars, ~46 s) before it repeats.
 export const MUSIC_BPM = 84;
 export const MUSIC_BARS = 16;
 // Chord = root (MIDI) + voicing intervals. Warm 7th/9th chords in a mellow register.
@@ -20,8 +20,9 @@ const MELODY = [ // semitones above chord root, null = rest; 8 eighth-notes per 
 ];
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
 import { tyreScrub } from './feel.js';
+import { MusicPlayer, MENU_TRACK, VOICE_DUCK } from './music.js';
 export const GEARS = 7;
-/** Music bus into the 0.5 master. Silenced while a race is on screen; the phrase (`step`) is not reset. */
+/** Fallback synth bus into the 0.5 master. The phrase (`step`) is not reset when it closes. */
 export const MUSIC_GAIN = 0.07;
 /**
  * Engine bus vs the original mix (0.08 + throttle*0.08 + rpm*0.03). 1.75x: full-throttle peak on `eg`
@@ -29,9 +30,16 @@ export const MUSIC_GAIN = 0.07;
  * still lands near 0.33 at the speakers. Mute zeros the master and is unchanged.
  */
 export const ENGINE_LEVEL = 1.75;
-const RACE_QUIET = new Set(['racing', 'paused', 'cinematic']);
-/** Menus and other non-race screens keep the loop; countdown, driving, pause and the intro do not. */
-export function musicForState(state) { return !RACE_QUIET.has(state); }
+/**
+ * Which music a screen wants: 'menu', 'race' (from GO until the results), 'hold' (paused, keeps its place)
+ * or 'off' (the intro and the countdown, so the voices and start beeps stay clear).
+ */
+export function musicForState(state, phase) {
+  if (state === 'cinematic') return 'off';
+  if (state === 'paused') return 'hold';
+  if (state === 'racing') return phase === 'countdown' ? 'off' : 'race';
+  return 'menu';
+}
 /**
  * Target for the engine gain node. `cut` is the upshift fuel cut (1 or 0.15). `duck` is voice ducking (0..1).
  * Returns 0 when the engine is off.
@@ -58,14 +66,28 @@ export function gearModel(v, vTop, cur = 0) {
 }
 
 export class Audio {
-  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.step = 0; this._musicOn = false; }
-  /** Background loop. Toggling does not rewind `step` or schedule a second copy; the music bus just opens or closes. */
+  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.step = 0; this._musicOn = false; this.player = null; this._synthDuck = 1; }
+  /** Fallback synth loop. Toggling does not rewind `step` or schedule a second copy; the music bus just opens or closes. */
   get music() { return this._musicOn; }
   set music(on) {
     const next = !!on;
     if (this._musicOn === next) return;
     this._musicOn = next;
-    if (this.mg && this.ctx) this.mg.gain.setTargetAtTime(next ? MUSIC_GAIN : 0, this.ctx.currentTime, 0.02);
+    if (this.mg && this.ctx) this.mg.gain.setTargetAtTime(next ? MUSIC_GAIN * this._synthDuck : 0, this.ctx.currentTime, 0.02);
+  }
+  /** Rotate to the next race track and prefetch it. No-op until a gesture has created the context. */
+  newRace() { this.player?.newRace(); }
+  /** Per-frame soundtrack state, from musicForState. */
+  setMusic(mode) {
+    if (!this.player) return;
+    const voice = !!this.voiceDuck;
+    this.player.update(mode, { engine: mode === 'race', voice });
+    const on = this.player.needsFallback(), duck = voice ? VOICE_DUCK : 1;
+    if (on !== this.music || duck !== this._synthDuck) {
+      this._synthDuck = duck;
+      if (on !== this.music) this.music = on;
+      else if (on) this.mg.gain.setTargetAtTime(MUSIC_GAIN * duck, this.ctx.currentTime, 0.08);
+    }
   }
   init() {
     if (this.ctx) { this.ctx.resume?.(); return; }
@@ -84,6 +106,8 @@ export class Audio {
     this.mg = ctx.createGain(); this.mg.gain.value = this._musicOn ? MUSIC_GAIN : 0; this.mg.connect(this.master);
     this.nextT = ctx.currentTime + 0.1;
     this.timer = setInterval(() => this._music(), 60);
+    this.player = new MusicPlayer(ctx, this.master, this.musicOptions);
+    this.player.load(MENU_TRACK);
   }
   setMuted(m) {
     this.muted = m; localStorage.setItem('racer-mute', m ? '1' : '0');
