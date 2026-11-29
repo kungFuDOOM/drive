@@ -110,7 +110,7 @@ export function createReplayUi({ $, api, storage, scene, camera, loadMap, onExit
     let loc = track.locate(pose.x, pose.z, hints[i], undefined, 30);
     if (Math.hypot(pose.x - track.px[loc.i], pose.z - track.pz[loc.i]) > RELOCATE_M) loc = track.locateGlobal(pose.x, pose.z);
     hints[i] = loc.i;
-    const road = carPose(track, loc.s, _road);
+    const road = carPose(track, loc.s, _road, loc.d);
     _car.x = pose.x; _car.y = road.y; _car.z = pose.z; _car.theta = pose.theta; _car.pitch = road.pitch;
     return _car;
   }

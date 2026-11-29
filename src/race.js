@@ -393,7 +393,7 @@ export class Race {
     // surface + grip
     car.surface = T.surfaceAt(car.idx, car.d);
     _gripQ.tire = car.tire; _gripQ.wear = car.wear; _gripQ.wetness = this.wetness; _gripQ.surface = car.surface;
-    car.grip = gripFactor(_gripQ);
+    car.grip = gripFactor(_gripQ) * T.bankGripAt(car.idx, car.d);
     // steering: player input is smoothed (and slower at speed) so digital keys give fine control
     const human = car.isPlayer && !this.autopilot && !car.pit.stage;
     const vr = clamp(car.v / cls.vTop, 0, 1);
@@ -473,7 +473,7 @@ export class Race {
     if (advanceLap(car.lap, car.s)) this._lapDone(car);
     car.progress = car.lap.progress;
     if (!car.started && car.progress >= 0) { car.started = true; car.lapStart = this.time; }
-    car.pose = carPose(T, car.s, car.pose); car.y = car.pose.y; // per-car object, reused every step
+    car.pose = carPose(T, car.s, car.pose, car.d); car.y = car.pose.y; // per-car object, reused every step
     // walls
     const i = car.idx, lw = T.leftWall[i] - 1.0, rw = T.rightWall[i] - 1.0; // per-side (inside runoff is clamped)
     let over = 0;

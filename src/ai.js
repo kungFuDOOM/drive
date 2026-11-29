@@ -26,17 +26,18 @@ export function driverProfile(track, cls, cF, bF, gs = 1) {
   const key = `${track.id}:${cls.id}:${track.n}:${cF.toFixed(5)}:${bF.toFixed(5)}${gs < 1 ? ':' + gs.toFixed(2) : ''}`;
   const hit = drvCache.get(key);
   if (hit) return hit;
-  const base = lineProfile(track, cls), N = track.n, kap = computeRacingLine(track).kappa, v = new Float32Array(N);
+  const base = lineProfile(track, cls), N = track.n, line = computeRacingLine(track), kap = line.kappa, v = new Float32Array(N);
   const cap = cls.vTop * 1.05 - 1e-3, wetFloor = Math.sqrt(gs);
   for (let i = 0; i < N; i++) {
     if (base.corner[i] >= cap && gs === 1) { v[i] = cls.vTop * FLAT; continue; }
     // grip-limited corner speed scales with the driver; the steering-lock limit does not (cars cannot steer tighter)
     let kk = 0;
     for (let q = -3; q <= 3; q++) kk = Math.max(kk, Math.abs(kap[(i + q + N) % N]));
-    const vGrip = cornerSpeed(cls, kk, (track.squeeze[i] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * gs);
+    const bg = track.bankGripAt(i, line.d[i]);
+    const vGrip = cornerSpeed(cls, kk, (track.squeeze[i] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * gs * bg);
     if (gs < 1 && base.corner[i] >= cap && vGrip >= cap) { v[i] = cls.vTop * FLAT; continue; }
     const vLock = 28 * Math.sqrt(Math.max(0.04, (1.0 * cls.steer) / Math.max(kk, 1e-4) - 1));
-    const vPhys = cornerSpeed(cls, kk, PHYS_GRIP * gs); // tyre limit on this tyre: no driver goes past it
+    const vPhys = cornerSpeed(cls, kk, PHYS_GRIP * gs * bg); // tyre limit on this tyre: no driver goes past it
     // the factor bites hardest in slow corners and fades in fast ones (a slow driver still takes fast kinks nearly flat)
     const w = clamp(1.8 - 1.8 * base.corner[i] / cls.vTop, 0.1, 1.8), cFi = 1 + (cF - 1) * w;
     v[i] = Math.min(cls.vTop * FLAT, vGrip * cFi, Math.max(Math.min(vLock, vPhys), base.corner[i] * (gs < 1 ? wetFloor * 0.92 : 1)));
@@ -45,12 +46,12 @@ export function driverProfile(track, cls, cF, bF, gs = 1) {
   // what the tyres and anti-lock physically give on this tyre (a faster driver cannot brake beyond the car)
   for (let it = 0; it < 2 * N; it++) {
     const i = (N - 1 - (it % N)), j = (i + 1) % N, vj = v[j];
-    const g = (track.squeeze[j] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * gs, vp = vj / bF;
+    const bg = track.bankGripAt(j, line.d[j]), g = (track.squeeze[j] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * gs * bg, vp = vj / bF;
     const latLim = lateralAccelLimit(cls, vp, g), latFrac = clamp(vp * vp * Math.abs(kap[j]) / Math.max(latLim, 1), 0, 1);
     const ellipse = Math.max(ELLIPSE_FLOOR, Math.sqrt(1 - latFrac * latFrac));
     const abPlan = Math.min(brakeCapacity(cls, vp, g) * BRAKE_PLAN, longGripLimit(cls, vp, g) * 0.9 * ellipse) * bF * bF;
-    const latP = clamp(vj * vj * Math.abs(kap[j]) / Math.max(lateralAccelLimit(cls, vj, PHYS_GRIP * gs), 1), 0, 1);
-    const abPhys = Math.min(brakeCapacity(cls, vj, gs) * 0.88, longGripLimit(cls, vj, PHYS_GRIP * gs) * 0.9 * Math.max(ELLIPSE_FLOOR, Math.sqrt(1 - latP * latP)));
+    const latP = clamp(vj * vj * Math.abs(kap[j]) / Math.max(lateralAccelLimit(cls, vj, PHYS_GRIP * gs * bg), 1), 0, 1);
+    const abPhys = Math.min(brakeCapacity(cls, vj, gs) * 0.88, longGripLimit(cls, vj, PHYS_GRIP * gs * bg) * 0.9 * Math.max(ELLIPSE_FLOOR, Math.sqrt(1 - latP * latP)));
     const lim = Math.sqrt(vj * vj + 2 * Math.min(abPlan, abPhys) * track.ds);
     if (lim < v[i]) v[i] = lim;
   }

@@ -39,6 +39,7 @@ import './front.css';
 import './daily/daily.css';
 import { createDailyUi } from './daily/ui.js';
 import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
+import { dailyTracks } from './tracks/daily/index.js';
 import { createOfficialRuns, getOfficial } from './daily/official.js';
 import { DAILY_RULES, applyTwist } from './daily/rules.js';
 import { loadDailySave, persistDailySave, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
@@ -1174,7 +1175,7 @@ function rebuildMinimap() {
   const g = c.getContext('2d');
   g.fillStyle = '#0c1218'; g.fillRect(0, 0, S, S);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  const road = track.themeId === 'desertNight' ? '#e0b15a' : track.themeId === 'neonStreet' ? '#ff7ad4' : track.themeId === 'coastal' ? '#f0d7a4' : '#d5deea';
+  const road = track.themeId === 'desertNight' ? '#e0b15a' : track.themeId === 'neonStreet' ? '#ff7ad4' : track.themeId === 'coastal' ? '#f0d7a4' : track.themeId === 'fiesta' ? '#ffb04a' : '#d5deea';
   const path = () => { g.beginPath(); for (let i = 0; i <= track.n; i += 2) { const k = i % track.n; i ? g.lineTo(mapX(track.px[k]), mapY(track.pz[k])) : g.moveTo(mapX(track.px[k]), mapY(track.pz[k])); } g.closePath(); };
   g.strokeStyle = '#07090c'; g.lineWidth = 11; path(); g.stroke();
   g.strokeStyle = road; g.lineWidth = 7; path(); g.stroke();
@@ -1530,7 +1531,7 @@ function syncMeshes(dt, wheelDt = dt) {
     if (pose) {
       const loc = track.locate(pose.x, pose.z, ghostLoc.i, undefined, 30);
       ghostLoc.i = loc.i;
-      const gp = carPose(track, loc.s);
+      const gp = carPose(track, loc.s, undefined, loc.d);
       ghostMesh.group.position.set(pose.x, gp.y, pose.z);
       ghostMesh.group.rotation.y = pose.theta;
       ghostMesh.pivot.rotation.x = -gp.pitch; ghostMesh.pivot.rotation.z = gp.roll;
@@ -1665,7 +1666,9 @@ followHash();
 // ---------- test/automation hook ----------
 const q = new URLSearchParams(location.search);
 if (q.get('touch') === '1') document.body.classList.add('touch');
-if (q.get('autostart') === '1') {
+if (q.get('autostart') === '1') (async () => {
+  // dev server only: a daily-only map can be previewed before its day (production never fetches an unscheduled map this way)
+  if (import.meta.env.DEV && dailyTracks.has(q.get('track'))) await dailyTracks.load(q.get('track'));
   startRace({
     ...(q.get('mode') ? { mode: q.get('mode') } : {}), ...(q.get('diff') ? { difficulty: q.get('diff') } : {}),
     ...(q.get('cls') ? { cls: q.get('cls') } : {}), ...(q.get('laps') ? { laps: +q.get('laps') } : {}),
@@ -1674,7 +1677,7 @@ if (q.get('autostart') === '1') {
   });
   setAutopilot(true); // test convenience only; autopilot is off by default
   const cq = q.get('cam'); if (cq) setCamera(cq, true);
-}
+})();
 if (q.get('camlog') === '1') setInterval(() => console.log('camlog', JSON.stringify(camDebug())), 1000);
 if (q.get('q')) { perf.auto = false; setQuality(+q.get('q')); }
 if (q.get('gfx')) { perf.auto = false; applyGfx(q.get('gfx'), false); }
@@ -1703,7 +1706,7 @@ window.__game = {
   /** advance simulation without rendering (seconds) */
   fastForward: (sec) => { for (let t = 0; t < sec; t += 1 / 60) race.step(1 / 60); handleEvents(); resnap(); },
   finishNow: () => { race.autopilot = true; },
-  teleport: (s, d = 0) => { const p = race.player, a = track.at(s, d); p.x = a.x; p.y = carPose(track, s).y; p.z = a.z; p.d = d; p.theta = track.thetaAt(s); p.s = s; p.idx = track.locateGlobal(a.x, a.z).i; cam.init = false; cam.yaw = p.theta; resnap(); },
+  teleport: (s, d = 0) => { const p = race.player, a = track.at(s, d); p.x = a.x; p.y = carPose(track, s, undefined, d).y; p.z = a.z; p.d = d; p.theta = track.thetaAt(s); p.s = s; p.idx = track.locateGlobal(a.x, a.z).i; cam.init = false; cam.yaw = p.theta; resnap(); },
   save, opts, DIFFICULTY,
   get race() { return race; }, get camMix() { return 1 - camW.chase; }, get camMode() { return camMode; }, get quality() { return perf.level; },
   get track() { return track; }, get theme() { return theme; }, get career() { return career; },

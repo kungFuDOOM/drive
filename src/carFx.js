@@ -149,7 +149,7 @@ export class CarFx {
       for (let w = 0; w < 2; w++) {
         const x = hubX(r, cs, sn, hub[w]), z = hubZ(r, cs, sn, hub[w]);
         if (a.lastMark && a.lastMark[w * 2] !== undefined && Math.hypot(x - a.lastMark[w * 2], z - a.lastMark[w * 2 + 1]) < 4) {
-          if (Math.hypot(x - a.lastMark[w * 2], z - a.lastMark[w * 2 + 1]) > 0.6) { this.mark(a.lastMark[w * 2], a.lastMark[w * 2 + 1], x, z, r.y + 0.05, 0.13); a.lastMark[w * 2] = x; a.lastMark[w * 2 + 1] = z; }
+          if (Math.hypot(x - a.lastMark[w * 2], z - a.lastMark[w * 2 + 1]) > 0.6) { this.mark(a.lastMark[w * 2], a.lastMark[w * 2 + 1], x, z, r.y + 0.05 + ((x - r.x) * cs - (z - r.z) * sn) * Math.tan(r.roll || 0), 0.13); a.lastMark[w * 2] = x; a.lastMark[w * 2 + 1] = z; }
         } else { (a.lastMark || (a.lastMark = [undefined, undefined, undefined, undefined]))[w * 2] = x; a.lastMark[w * 2 + 1] = z; }
       }
     } else if (a.lastMark) a.lastMark[0] = a.lastMark[2] = undefined;

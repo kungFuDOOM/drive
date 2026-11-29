@@ -95,7 +95,7 @@ export function brandTexture(i) {
 
 
 /** point at lateral offset d from track sample i, raised by dy */
-export const P = (T, i, d, dy = 0) => [T.px[i] + T.nx[i] * d, T.py[i] + dy, T.pz[i] + T.nz[i] * d];
+export const P = (T, i, d, dy = 0) => [T.px[i] + T.nx[i] * d, T.py[i] + (T.liftAt?.(i, d) ?? 0) + dy, T.pz[i] + T.nz[i] * d];
 /** ribbon along the track: fn(i) -> [dLeft, dRight, dy, colour] or null */
 export function strip(b, T, fn) {
   const N = T.n;

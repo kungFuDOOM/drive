@@ -163,18 +163,18 @@ export function lineProfile(track, cls) {
   const key = (track.id || '') + ':' + cls.id + ':' + track.n + ':' + track.length.toFixed(3);
   const hit = profCache.get(key);
   if (hit) return hit;
-  const N = track.n, kap = computeRacingLine(track).kappa, corner = new Float32Array(N), v = new Float32Array(N);
+  const N = track.n, line = computeRacingLine(track), kap = line.kappa, corner = new Float32Array(N), v = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     let kk = 0;
     for (let q = -3; q <= 3; q++) kk = Math.max(kk, Math.abs(kap[(i + q + N) % N]));
     // grip limit, and the steering-lock limit (max curvature = cls.steer / (1 + (v/28)^2)) with a reserve so the car can still correct
     const vLock = 28 * Math.sqrt(Math.max(0.04, (0.9 * cls.steer) / Math.max(kk, 1e-4) - 1));
-    corner[i] = Math.min(cls.vTop * 1.05, vLock, cornerSpeed(cls, kk, track.squeeze[i] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP));
+    corner[i] = Math.min(cls.vTop * 1.05, vLock, cornerSpeed(cls, kk, (track.squeeze[i] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * track.bankGripAt(i, line.d[i])));
     v[i] = corner[i];
   }
   for (let it = 0; it < 2 * N; it++) {
     const i = (N - 1 - (it % N)), j = (i + 1) % N, vj = v[j];
-    const g = track.squeeze[j] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP;
+    const g = (track.squeeze[j] ? PLAN_GRIP_SQUEEZE : PLAN_GRIP) * track.bankGripAt(j, line.d[j]);
     const latLim = lateralAccelLimit(cls, vj, g), latFrac = clamp(vj * vj * Math.abs(kap[j]) / Math.max(latLim, 1), 0, 1);
     const ellipse = Math.max(ELLIPSE_FLOOR, Math.sqrt(1 - latFrac * latFrac));
     const ab = Math.min(brakeCapacity(cls, vj, g) * BRAKE_PLAN, longGripLimit(cls, vj, g) * 0.9 * ellipse);
@@ -236,9 +236,10 @@ export function fillGuide(track, cls, s, v, grip, pos, col, count = guideSamples
     const aReq = dist < 0 ? 0 : requiredDecel(v, vt, dist);
     guideColor(aReq, cap, rgb);
     const dl = line.d[i] + GUIDE_HALF_W, dr = line.d[i] - GUIDE_HALF_W, y = track.py[i] + GUIDE_LIFT;
+    const yl = y + track.liftAt(i, dl), yr = y + track.liftAt(i, dr);
     const o = k * 6, c = k * 8;
-    pos[o] = track.px[i] + track.nx[i] * dl; pos[o + 1] = y; pos[o + 2] = track.pz[i] + track.nz[i] * dl;
-    pos[o + 3] = track.px[i] + track.nx[i] * dr; pos[o + 4] = y; pos[o + 5] = track.pz[i] + track.nz[i] * dr;
+    pos[o] = track.px[i] + track.nx[i] * dl; pos[o + 1] = yl; pos[o + 2] = track.pz[i] + track.nz[i] * dl;
+    pos[o + 3] = track.px[i] + track.nx[i] * dr; pos[o + 4] = yr; pos[o + 5] = track.pz[i] + track.nz[i] * dr;
     const fade = Math.min(1, Math.max(0, (dist + GUIDE_BACK) / 6)) * Math.min(1, Math.max(0, (GUIDE_AHEAD - dist) / 30));
     col[c] = col[c + 4] = rgb[0]; col[c + 1] = col[c + 5] = rgb[1]; col[c + 2] = col[c + 6] = rgb[2];
     col[c + 3] = col[c + 7] = 0.9 * fade;

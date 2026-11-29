@@ -9,6 +9,7 @@ export const THEME_TAGS = {
   forest: { id: 'rain', label: 'RAIN', road: '#7ea88a', ink: '#e7ffe8' },
   desertNight: { id: 'desert-night', label: 'DESERT NIGHT', road: '#e0b15a', ink: '#1a1208' },
   neonStreet: { id: 'neon', label: 'NEON', road: '#ff5ad4', ink: '#7af6ff' },
+  fiesta: { id: 'fiesta', label: 'FIESTA', road: '#ff9a1f', ink: '#7ff0e4' },
   coastal: { id: 'coast', label: 'COAST', road: '#ecd7a4', ink: '#1d6a78' },
 };
 
