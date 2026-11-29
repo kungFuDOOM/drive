@@ -18,13 +18,13 @@ function responsiveTimeout(ms, fire) {
   return () => clearTimeout(timer);
 }
 
-export function createDailyApi({ fetch: send = (...a) => globalThis.fetch(...a), base = API_BASE, key = API_KEY, timeoutMs = TIMEOUT_MS } = {}) {
+export function createDailyApi({ fetch: send = (...a) => globalThis.fetch(...a), base = API_BASE, key = API_KEY, token = null, timeoutMs = TIMEOUT_MS } = {}) {
   async function rpc(fn, params, valid) {
     const abort = new AbortController();
     const stop = responsiveTimeout(timeoutMs, () => abort.abort());
     try {
       const res = await send(`${base}/rpc/${fn}`, {
-        method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json' }, body: JSON.stringify(params), signal: abort.signal,
+        method: 'POST', headers: { apikey: key, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(params), signal: abort.signal,
       });
       // only a body that is not JSON reads as null; one that was cut off is a network failure, not an odd reply
       const data = await res.json().catch((e) => { if (e?.name === 'SyntaxError') return null; throw e; });
@@ -45,6 +45,10 @@ export function createDailyApi({ fetch: send = (...a) => globalThis.fetch(...a),
     /** -> data { total, top: [{ rank, name, time_ms, me }], me: { rank, name, time_ms } | null } */
     leaderboard: (dayId, playerId, limit = 10) => rpc('drive_leaderboard',
       { p_day_id: dayId, p_player_id: playerId, p_limit: limit }, (d) => Array.isArray(d?.top)),
+    /** Needs an admin `token` (a signed-out call is refused). -> data boolean */
+    isAdmin: () => rpc('drive_is_admin', {}, (d) => typeof d === 'boolean'),
+    /** Admin `token`. The day's visible runs, or one of them, with paths; same rows as adminReplay. */
+    adminDayPaths: (dayId, runId = null) => rpc('drive_admin_day_paths', { p_day_id: dayId, p_run_id: runId }, Array.isArray),
     /** Owner only. -> data [{ name, time_ms, track_id, twist, path }], fastest first */
     adminReplay: (adminKey, dayId) => rpc('drive_admin_replay', { p_key: adminKey, p_day_id: dayId }, Array.isArray),
   };

@@ -49,6 +49,8 @@ import { loadPlayer } from './daily/identity.js';
 import { createSubmitter } from './daily/submit.js';
 import { BOARD_LIMIT, submitLine } from './daily/boardView.js';
 import { parseAdminHash } from './daily/adminHash.js';
+import { adminApi, parseAdminLaunch } from './daily/adminSession.js';
+import { TEST_KIND, savesProgress, testRaceOptions, TEST_NOTICE } from './testMode.js';
 import { createReplayUi } from './daily/replayUi.js';
 import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration } from './broadcast.js';
 import { eventCues } from './broadcast.js';
@@ -134,6 +136,7 @@ let dailyRun = null; // the daily run being driven: { dayId, trackId, twist, eli
 const dailyApi = createDailyApi(), dailyPlayer = loadPlayer(store);
 const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onAnswer: (e) => officialRuns.answered(e) });
 const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persistDailySave(store, dailySave), api: dailyApi, submitter: dailySubmitter, playerId: dailyPlayer.id });
+let testRun = null; // the admin test session being driven: { trackId, weather }
 let rankAsk = 0; // which result screen is waiting for a leaderboard answer
 let sessionKind = 'quick', careerApplied = false, editorReturn = 'menu', editorState = null, paintChannel = 'c1';
 const carFx = new CarFx(); carFx.addTo(scene); // pooled tyre smoke / dust / skid marks, one draw call each
@@ -229,8 +232,10 @@ function focusCareerCircuit() {
 function startRace(o = {}) {
   voice.stopAll(); director.stop(); voiceQueue.clear();
   cancelIntro();
-  const { grid, playerTeam, driver, keepCareer, restore, rng, daily, ...rest } = o;
-  sessionKind = daily ? 'daily' : keepCareer ? 'career' : 'quick';
+  const { grid, playerTeam, driver, keepCareer, restore, rng, daily, test, ...rest } = o;
+  sessionKind = test ? TEST_KIND : daily ? 'daily' : keepCareer ? 'career' : 'quick';
+  testRun = test || null;
+  showTestBanner(test ? TEST_NOTICE : '');
   dailyRun = daily ? { ...daily, eligible: daily.dayId === dailyUi.today(), sent: null } : null; // only a run begun on its own day can be official
   Object.assign(opts, rest);
   if (opts.mode !== 'race' && opts.mode !== 'tt') opts.mode = 'race';
@@ -240,9 +245,10 @@ function startRace(o = {}) {
   clearCars();
   race = new Race(track, {
     mode: opts.mode, difficulty: opts.difficulty, cls: opts.cls, laps: opts.laps, weather: opts.weather,
-    best: daily ? dailyTimerSeed(dailySave, daily.dayId) : timerSeed(save, opts.cls), rng, grid, playerTeam: playerTeam || currentTeam(), driver: driver || null,
+    best: test ? {} : daily ? dailyTimerSeed(dailySave, daily.dayId) : timerSeed(save, opts.cls), rng, grid, playerTeam: playerTeam || currentTeam(), driver: driver || null,
   });
   if (daily) applyTwist(race, daily.twist);
+  if (test) applyTwist(race, test.weather);
   race.cars.forEach((c) => {
     const m = makeCar(c.cls.id, c.team, c.isPlayer, false, c.teamIndex);
     m.st = {}; m.setTire(c.tire);
@@ -253,14 +259,14 @@ function startRace(o = {}) {
   if (!boards || boards.cls !== race.cls.id) { if (boards) scene.remove(boards.mesh); boards = buildBrakeBoards(track, race.cls); boards.cls = race.cls.id; scene.add(boards.mesh); }
   applyGuide();
   theme.setCars(meshes);
-  ghost = race.solo && !daily ? readGhost(store, ghosts, ghostTrackId(), opts.cls) : null; // daily races show no ghost car
+  ghost = race.solo && !daily && !test ? readGhost(store, ghosts, ghostTrackId(), opts.cls) : null; // daily races show no ghost car
   if (ghost) { ghostMesh = makeCar(opts.cls, race.player.team, false, true, race.player.teamIndex); ghostMesh.group.visible = false; scene.add(ghostMesh.group); }
-  goal = sessionKind === 'career' ? { kind: 'pos', target: 10, text: track.name } : daily ? null : goalFor(opts, save);
+  goal = sessionKind === 'career' ? { kind: 'pos', target: 10, text: track.name } : daily || test ? null : goalFor(opts, save);
   state = 'racing'; finishedShown = false; careerApplied = false; lastSect = -1; lastLights = -1; fovKick = 0; fxSpeed = 0; popTimer = 0;
   for (const id of ['banner', 'flag']) $(id).classList.remove('on'); $('posPop').classList.remove('on');
   hideScreens();
   $('hud').classList.remove('hidden');
-  $('goal') && ($('goal').textContent = sessionKind === 'career' ? `ROUND ${career.round + 1}/${career.calendar.length}  ${track.name.toUpperCase()}` : daily ? dailyGoalText() : 'GOAL: ' + goal.text);
+  $('goal') && ($('goal').textContent = sessionKind === 'career' ? `ROUND ${career.round + 1}/${career.calendar.length}  ${track.name.toUpperCase()}` : daily ? dailyGoalText() : test ? TEST_NOTICE : 'GOAL: ' + goal.text);
   $('bAuto').classList.toggle('hidden', !!daily); // daily times are driven by hand
   $('board').classList.toggle('hidden', race.solo);
   $('bEnd')?.classList.toggle('hidden', !race.solo);
@@ -341,6 +347,7 @@ function showMenu(view) {
   document.body.classList.remove('pit-box');
   clearTimeout(resultsTimer);
   state = 'menu';
+  showTestBanner('');
   if (parseAdminHash(location.hash, dailyUi.today())) history.replaceState(null, '', location.pathname + location.search);
   hideScreens();
   $('hud').classList.add('hidden');
@@ -461,7 +468,10 @@ function startDaily(id) {
   return startRace({ ...DAILY_RULES, track: map.trackId, weather: map.twist, daily: map, restore });
 }
 /** RETRY / RESTART: a daily run repeats the same day, even if the reset has passed since it began. */
-function restartSession() { return sessionKind === 'daily' && dailyRun ? startDaily(dailyRun.dayId) : startRace(); }
+function restartSession() {
+  if (sessionKind === TEST_KIND && testRun) return startTest(testRun);
+  return sessionKind === 'daily' && dailyRun ? startDaily(dailyRun.dayId) : startRace();
+}
 $('dailyEntry').addEventListener('click', showDaily);
 $('dailyBack').addEventListener('click', showMenu);
 function closeLeaderboard() { showMenu(); setMenuFocus($('heroBoardBtn'), menuNavUsed); }
@@ -478,21 +488,46 @@ function loadReplayMap(map) {
   theme.setStartLights(0, false);
   return track;
 }
-var replayUi = createReplayUi({ $, api: dailyApi, storage: store, scene, camera, loadMap: loadReplayMap, onExit: () => showMenu() }); // var: hideScreens() reads it
-function showReplay(id) {
+var replayUi = createReplayUi({ $, api: dailyApi, storage: store, scene, camera, loadMap: loadReplayMap, onExit: () => exitReplay() }); // var: hideScreens() reads it
+let replayFromAdmin = false;
+function exitReplay() { if (replayFromAdmin) location.assign('./admin.html'); else showMenu(); }
+/** `from`: a signed-in row loader (links from admin.html); without it the replay asks for the owner key. */
+function showReplay(id, from = null) {
+  replayFromAdmin = !!from;
   cancelIntro(true);
   voice.stopAll(); director.stop(); voiceQueue.clear();
   hideVoiceCaption();
   clearTimeout(resultsTimer);
   const hash = location.hash;
-  loadDayTrack(id, dailyUi.today()).then((ok) => {
+  // an admin may replay the 23:45 window's next-day runs, so its own day counts as reachable
+  loadDayTrack(id, from && id > dailyUi.today() ? id : dailyUi.today()).then((ok) => {
     if (location.hash !== hash) return;
     if (!ok || !findTrack(dailyMap(id).trackId)) { showMenu(); return; }
     clearCars(); lineGuide?.setEnabled(false);
     showOnly('replay');
-    replayUi.open(id);
+    replayUi.open(id, from);
   });
 }
+// ---------- links from admin.html (?admintest= / ?adminreplay=): only for a signed-in admin ----------
+function showTestBanner(text) { const el = $('testBanner'); el.textContent = text; el.classList.toggle('hidden', !text); }
+/** A test session: any circuit, solo, nothing sent to a leaderboard and nothing saved. */
+function startTest(test) {
+  const restore = { mode: opts.mode, cls: opts.cls, laps: opts.laps, track: opts.track, difficulty: opts.difficulty, weather: opts.weather };
+  return startRace({ ...testRaceOptions(test), restore });
+}
+async function followAdminLaunch() {
+  const launch = parseAdminLaunch(location.search);
+  if (!launch) return;
+  showTestBanner('CHECKING ADMIN SIGN-IN…');
+  const api = await adminApi(store);
+  // the dev server may test tracks without signing in (it can already preview them with ?autostart=1)
+  if (!api && !(import.meta.env.DEV && launch.kind === 'test')) { showTestBanner('ADMIN LINK: SIGN IN ON ADMIN.HTML, THEN OPEN IT AGAIN'); return; }
+  if (launch.kind === 'replay') { showReplay(launch.dayId, () => api.adminDayPaths(launch.dayId, launch.runId)); return; }
+  if (dailyTracks.has(launch.trackId)) await dailyTracks.load(launch.trackId);
+  if (!findTrack(launch.trackId)) { showTestBanner(`COULD NOT LOAD TRACK “${launch.trackId.toUpperCase()}”`); return; }
+  startTest(launch);
+}
+
 /** Open the replay if the address asks for it; leave it if the address no longer does. */
 function followHash() {
   const hit = parseAdminHash(location.hash, dailyUi.today());
@@ -847,6 +882,7 @@ $('pmenu-btn').addEventListener('click', showMenu);
 let upgradeReturn = 'career';
 function showOnly(id) {
   hideScreens();
+  showTestBanner('');
   document.body.classList.remove('pit-box');
   $('hud').classList.add('hidden');
   $(id).classList.remove('hidden');
@@ -1254,6 +1290,8 @@ function showResults() {
     if (!rows.length) rows = ['<tr><td>No completed laps</td></tr>'];
     if (daily) {
       // filled in by drawDailyResult below
+    } else if (sessionKind === TEST_KIND) {
+      $('resGoal').textContent = TEST_NOTICE; $('resGoal').className = 'no';
     } else {
       if (p.lapTimes.length && race.lapTimer.laps.length && race.lapTimer.bestLap === best && p.recordSet) msgs.push('NEW PERSONAL BEST!');
       const ev = evaluateGoal(goal, { bestLap: best });
@@ -1372,8 +1410,10 @@ function handleEvents() {
       const txt = `${formatTime(e.time)}${e.delta != null ? '  ' + formatDelta(e.delta) : ''}`;
       if (!race.solo && p.finished) { /* finish message below */ } else setMsg((e.isBest ? 'BEST LAP ' : 'LAP ') + txt, 3.5);
       audio.beep(990, 0.15);
-      let rec;
-      if (sessionKind === 'daily') {
+      let rec = false;
+      if (!savesProgress(sessionKind)) {
+        // admin test session: no records, ghosts or submissions
+      } else if (sessionKind === 'daily') {
         rec = recordDailyLap(dailySave, dailyRun.dayId, e, dailyUi.today()).newBest;
         persistDailySave(store, dailySave);
       } else {
@@ -1662,6 +1702,7 @@ refreshMenu();
 focusPrimary();
 dailyUi.refreshBoard();
 followHash();
+followAdminLaunch();
 
 // ---------- test/automation hook ----------
 const q = new URLSearchParams(location.search);
