@@ -11,6 +11,7 @@ import { adminGate, sendLink } from './auth.js';
 import { TURNSTILE_KEY, mountCaptcha } from './captcha.js';
 import { scheduleAhead, trackList } from './trackList.js';
 import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
+import { openVideoDialog } from './videoUi.js';
 
 const root = document.querySelector('#admin');
 const sb = createClient(API_BASE.replace(/\/rest\/v1$/, ''), API_KEY, { auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
@@ -70,6 +71,8 @@ function dashboard(email) {
   days.addEventListener('change', show);
   day.addEventListener('change', show);
   body.addEventListener('click', async (e) => {
+    const video = e.target.closest('button[data-video]')?.dataset.video; // the day the list on screen is for
+    if (video) { openVideoDialog(video, () => call('drive_admin_day_paths', { p_day_id: video, p_run_id: null })); return; }
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const { act, run, name } = b.dataset;

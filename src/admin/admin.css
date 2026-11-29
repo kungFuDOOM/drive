@@ -13,3 +13,10 @@ th, td { padding: 6px 10px; border-bottom: 1px solid #232c3a; text-align: left; 
 .num { font-variant-numeric: tabular-nums; }
 .note, small { color: #9aa7b8; }
 .hidden-run td:not(.acts) { opacity: .5; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.rec { border-color: #ff5d5d; }
+dialog.video { width: min(960px, 94vw); padding: 16px; border: 1px solid #3a4556; border-radius: 10px; background: #0b0e13; color: inherit; }
+dialog.video::backdrop { background: rgba(0, 0, 0, .75); }
+dialog.video h2 { margin-top: 0; }
+dialog.video progress { width: 100%; accent-color: #ff5d5d; }
+dialog.video canvas:not([hidden]) { display: block; width: 100%; height: auto; margin-top: 8px; background: #000; }
