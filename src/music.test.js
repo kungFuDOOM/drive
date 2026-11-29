@@ -19,7 +19,7 @@ const ok = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const make = (fetchFile = vi.fn(ok)) => {
   const ctx = fakeCtx();
-  return { ctx, fetchFile, p: new MusicPlayer(ctx, {}, { fetchFile, canPlay: () => 'probably', baseUrl: '/drive/', rng: () => 0 }) };
+  return { ctx, fetchFile, p: new MusicPlayer(ctx, {}, { fetchFile, canPlay: () => 'probably', baseUrl: '/', rng: () => 0 }) };
 };
 
 describe('race playlist', () => {
@@ -43,7 +43,7 @@ describe('music player', () => {
     expect(fetchFile).not.toHaveBeenCalled();
     p.update('menu'); await settle();
     p.newRace(); await settle();
-    expect(fetchFile.mock.calls.map((c) => c[0])).toEqual([`/drive/audio/music/${MENU_TRACK}.mp3`, `/drive/audio/music/${RACE_TRACKS[0]}.mp3`]);
+    expect(fetchFile.mock.calls.map((c) => c[0])).toEqual([`/audio/music/${MENU_TRACK}.mp3`, `/audio/music/${RACE_TRACKS[0]}.mp3`]);
   });
 
   it('loops the race track, resumes it where it paused, ducks for engine and voice, then returns to the menu', async () => {

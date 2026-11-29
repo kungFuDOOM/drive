@@ -1,5 +1,5 @@
 export default {
-  base: '/drive/',
+  base: '/',
   build: { chunkSizeWarningLimit: 1200 },
   test: { include: ['src/**/*.test.js'] }
 }

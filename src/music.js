@@ -28,7 +28,7 @@ export function musicFormats(canPlay) {
  * Only constructed once an AudioContext exists, i.e. after a user gesture, so nothing is fetched at boot.
  */
 export class MusicPlayer {
-  constructor(ctx, out, { fetchFile = (...a) => fetch(...a), canPlay, baseUrl = import.meta.env?.BASE_URL || '/drive/', rng } = {}) {
+  constructor(ctx, out, { fetchFile = (...a) => fetch(...a), canPlay, baseUrl = import.meta.env?.BASE_URL || '/', rng } = {}) {
     this.ctx = ctx; this.out = out; this.fetchFile = fetchFile; this.formats = musicFormats(canPlay);
     this.baseUrl = baseUrl.endsWith('/') ? baseUrl : baseUrl + '/';
     this.playlist = new Playlist(RACE_TRACKS, rng);
