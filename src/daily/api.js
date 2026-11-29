@@ -1,8 +1,9 @@
 // Client for the daily leaderboard (Supabase RPCs over plain fetch). No call ever throws:
 // every one resolves to { ok: true, data } or { ok: false, offline, error }.
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabaseConfig.js';
 
-export const API_BASE = 'https://ksvfgxodbwfntqnahukn.supabase.co/rest/v1';
-export const API_KEY = 'sb_publishable_8287XKULFN4VSUfXy9n4EQ_RR4wJ0hU'; // publishable: meant to ship in the client
+export const API_BASE = `${SUPABASE_URL}/rest/v1`;
+export const API_KEY = SUPABASE_PUBLISHABLE_KEY;
 const TIMEOUT_MS = 8000, TICK_MS = 250;
 
 /**
