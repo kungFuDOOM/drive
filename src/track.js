@@ -6,6 +6,8 @@ import { computeRacingLine } from './racingLine.js';
 import { CITADEL } from './tracks/citadel.js';
 
 export const SPACING = 2.5;
+export const BANK_CREST = 1.2, BANK_SKIRT = 3.3; // m behind the outer barrier: flat-sloped crest, then the embankment
+export const BANK_GRIP = 0.7, BANK_HIGH_LINE = 0.4; // grip gain per unit of tan(bank): anywhere on it / extra at the top edge
 
 const _ix = [0, 0, 0.5]; // reused _idx() result (double array, so writes don't box)
 
@@ -119,6 +121,7 @@ export class Track {
       this.kerb[i] = open && Math.abs(this.kappaS[i]) > 0.0035 ? 1 : 0;
       this.gravel[i] = this.kerb[i];
     }
+    this._computeBanking(def.banking, fArr, M);
     this._computeLine();
     this._loc = { i: 0, s: 0, d: 0 };
   }
@@ -145,6 +148,56 @@ export class Track {
     // smooth over a window narrower than the min-filter so the result never exceeds the clamp
     this.runL = this._smooth(rl, 5); this.runR = this._smooth(rr, 5);
     for (let i = 0; i < N; i++) { this.runL[i] = Math.min(this.runL[i], this.runoff[i]); this.runR[i] = Math.min(this.runR[i], this.runoff[i]); }
+  }
+  /**
+   * Banked corners. `def.banking`: [{ a, b, deg, ramp }]: control-point range [a, b), bank angle (+ = right side lower, the
+   * banking of a right-hander) and the metres over which it eases in and out. `bank` stays null on flat circuits, so every
+   * banking query below is then exactly 0 (height) or 1 (grip). The road pivots about its INSIDE edge: the low side stays
+   * at the spline height and the rest of the cross-section rises toward the outside barrier.
+   */
+  _computeBanking(list, fArr, M) {
+    this.bank = this.bankTan = null;
+    if (!list?.length) return;
+    const N = this.n;
+    this.bank = new Float32Array(N); this.bankTan = new Float32Array(N);
+    for (const B of list) {
+      let i0 = -1, i1 = -1;
+      for (let i = 0; i < N; i++) if (fArr[i] >= B.a && fArr[i] < Math.min(B.b, M)) { if (i0 < 0) i0 = i; i1 = i; }
+      for (let i = i0; i >= 0 && i <= i1; i++) {
+        const w = smoothstep(0, B.ramp, (i - i0) * this.ds) * smoothstep(0, B.ramp, (i1 - i) * this.ds);
+        this.bank[i] = (B.deg * Math.PI / 180) * w; this.bankTan[i] = Math.tan(this.bank[i]);
+      }
+    }
+  }
+  /**
+   * Height of the banked cross-section above the spline at sample i, lateral offset d (left positive). Flat inside the low
+   * edge, a straight slope up to just behind the outside barrier, then an embankment back down to 0 over BANK_SKIRT metres.
+   */
+  liftAt(i, d) {
+    const t = this.bankTan ? this.bankTan[i] : 0;
+    if (t === 0) return 0;
+    const u = t > 0 ? d : -d, hw = this.half[i]; // u > 0: toward the high side
+    if (u <= -hw) return 0;
+    const top = (t > 0 ? this.leftWall[i] : this.rightWall[i]) + BANK_CREST;
+    return Math.abs(t) * (Math.min(u, top) + hw) * (u > top ? Math.max(0, 1 - (u - top) / BANK_SKIRT) : 1);
+  }
+  /** liftAt interpolated at path distance s. */
+  liftS(s, d) {
+    if (!this.bankTan) return 0;
+    const ix = this._idx(s), a = ix[0], b = ix[1], u = ix[2];
+    return lerp(this.liftAt(a, d), this.liftAt(b, d), u);
+  }
+  /** Road-surface height at path distance s, lateral offset d. */
+  surfaceY(s, d = 0) { return this.yAt(s) + this.liftS(s, d); }
+  /**
+   * Cornering / braking grip multiplier from banking at sample i, lateral offset d: 1 on flat road and below the low edge.
+   * The banking presses the tyres into the road; the high line gets a little extra (arcade reward for staying up there).
+   */
+  bankGripAt(i, d) {
+    const t = this.bankTan ? this.bankTan[i] : 0;
+    if (t === 0) return 1;
+    const u = (t > 0 ? d : -d) / this.half[i];
+    return u < -1.15 ? 1 : 1 + Math.abs(t) * (BANK_GRIP + BANK_HIGH_LINE * clamp(u, 0, 1));
   }
   /** run-off beyond the edge on the side of lateral offset d (left positive) at sample i */
   runAt(i, d) { return d >= 0 ? this.runL[i] : this.runR[i]; }
@@ -193,8 +246,8 @@ export class Track {
   /** Per-sample array value interpolated at path distance s. */
   _lerpAt(arr, s) { const ix = this._idx(s); return lerp(arr[ix[0]], arr[ix[1]], ix[2]); }
   yAt(s) { return this._lerpAt(this.py, s); }
-  /** road camber (rad, + = right side lower). The circuit is flat across the width, so this is 0; cars/props read it so banking can be added in one place. */
-  bankAt(s) { return 0; }
+  /** road camber (rad, + = right side lower). 0 on flat road; cars read it for body roll. */
+  bankAt(s) { return this.bank ? this._lerpAt(this.bank, s) : 0; }
   slopeAt(s) { return (this.yAt(s + 3) - this.yAt(s - 3)) / 6; }
   halfAt(s) { return this._lerpAt(this.half, s); }
   thetaAt(s) {
@@ -204,12 +257,13 @@ export class Track {
   lineAt(s) { return this._lerpAt(this.line, s); }
   lineKappaAt(s) { return this._lerpAt(this.lineK, s); }
   kappaAt(s) { return this._lerpAt(this.kappa, s); }
-  /** World point at path distance s, lateral offset d (left positive). */
+  /** World point on the road surface (banking included) at path distance s, lateral offset d (left positive). */
   at(s, d = 0, out = new THREE.Vector3()) {
     const ix = this._idx(s), a = ix[0], b = ix[1], u = ix[2];
     const nx = lerp(this.nx[a], this.nx[b], u), nz = lerp(this.nz[a], this.nz[b], u);
     const l = Math.hypot(nx, nz) || 1;
-    out.set(lerp(this.px[a], this.px[b], u) + (nx / l) * d, lerp(this.py[a], this.py[b], u), lerp(this.pz[a], this.pz[b], u) + (nz / l) * d);
+    const lift = this.bankTan ? lerp(this.liftAt(a, d), this.liftAt(b, d), u) : 0; // before py: liftAt leaves the shared _idx result alone
+    out.set(lerp(this.px[a], this.px[b], u) + (nx / l) * d, lerp(this.py[a], this.py[b], u) + lift, lerp(this.pz[a], this.pz[b], u) + (nz / l) * d);
     return out;
   }
   /** Surface type at sample i, lateral offset d. */

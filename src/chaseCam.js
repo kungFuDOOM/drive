@@ -19,7 +19,7 @@ export function springYaw(o, target, omega, dt) {
 /** road surface height under world point (x,z): height of the nearest track sample, interpolated along the track */
 export function surfaceY(track, x, z, hint) {
   const loc = track.locate(x, z, hint, undefined, 60);
-  return track.yAt(loc.s);
+  return track.surfaceY(loc.s, loc.d);
 }
 /** allowed |lateral| (from the centreline) at a sample on the side of d, minus a margin; the camera must stay inside this */
 export function corridorLimit(track, i, d, margin = 0.8) {
@@ -70,7 +70,7 @@ export function chaseStep(st, car, track, dt, o = {}) {
   // anticipate tight corridors: the distance eases down on the approach, so the hard limit below rarely has to act
   const tight = smoothstep(8, 16, corridorWidth(track, car.s, -10, 15 + car.v * 0.8));
   const back = (8 + sp * 2.4) * (0.68 + 0.32 * tight), la = 12 + sp * 8;
-  const roadY = track.yAt(car.s);
+  const roadY = track.surfaceY(car.s, car.d ?? 0);
   if (!st.init) {
     st.init = true; st.yaw = car.theta; st.ox = -Math.sin(car.theta) * back; st.oz = -Math.cos(car.theta) * back;
     st.oy = ROOF + RISE * back; st.ly = 1; st.pull = 1; st.swing = 0;
@@ -109,7 +109,7 @@ export function chaseStep(st, car, track, dt, o = {}) {
   springField(st, 'oy', clamp(wantH, H_MIN, H_MAX), 7, dt);
   const py = Math.max(roadY + clamp(st.oy, H_MIN, H_MAX), gP + 1.5);
   // look at the road ahead: along the road, not along the heading, with the crest or dip ahead only half followed so the horizon stays up
-  springField(st, 'ly', 1 + (track.yAt(car.s + la) - roadY) * 0.5, 6, dt);
+  springField(st, 'ly', 1 + (track.surfaceY(car.s + la, (car.d ?? 0) * 0.5) - roadY) * 0.5, 6, dt);
   track.at(car.s + la, (car.d ?? 0) * 0.5, _v);
   const ax = _v.x - px, az = _v.z - pz, carPt = [car.x, car.y + 0.9, car.z];
   const lookDist = Math.max(Math.hypot(ax, az), 1);

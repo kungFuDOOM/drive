@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { smoothstep, lerp, wrapDelta, clamp } from '../physics.js';
 import { TEAMS } from '../teams.js';
+import { volcanoHorizon } from './fiestaScenery.js';
 import { broadleaf, conifer, palm, shrub, cactus, tuft, farTree, leafAtlas, cardSided } from './foliage.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
@@ -47,6 +48,10 @@ export const DAY_STYLE = {
   cloudCover: 0.42,   // sky-shader cloud coverage 0..1 (rain closes it to ~0.95)
   night: false,       // headlights always on, floodlights, stars, moon instead of sun
   landmark: 'ferris', // 'ferris' | 'lighthouse' | 'lodge' | 'tower' | 'arch' | null
+  treePalettes: null, // override the per-species leaf colour sets
+  standPalettes: null, // grandstand colour schemes, used in turn: [{ risers: [a, b], roof, fascia, wall }]
+  flagColors: null,
+  scenery: null,      // theme-only builder: scenery(ctx) -> { update(time) } | undefined
   sea: null,          // { level, mask(x, z) -> 0..1 } water plane + terrain falling below it
   fx: { sat: 1, tint: [1, 1, 1] },
   // render mood: filmic exposure, bloom multiplier, env-map strength/kind, asphalt roughness (dry) + env sheen, AO strength,
@@ -81,6 +86,8 @@ function pitLook(S) {
       return { wall: 0x1a2030, plinth: 0x10141c, upper: 0x222838, roof: 0x0c1018, fascia: 0x141820, accent: 0xff2bd6, door: 0x07080c, trim: 0x3a4458, awning: 0x12161e, canopy: 0x10141c, crenel: false, snow: false, neon: true, glow: 0x27f0ff };
     case 'coastal':
       return { wall: 0xf6f3ea, plinth: 0xd4c4a0, upper: 0xfffaf4, roof: 0xc45a3a, fascia: 0x1a6eae, accent: 0x1a78b8, door: 0x243e58, trim: 0x1a78b8, awning: 0xf7f4ee, canopy: 0xf4f0e6, crenel: false, snow: false, neon: false, glow: 0 };
+    case 'fiesta':
+      return { wall: 0xe9d3b0, plinth: 0xa8472c, upper: 0xf4e4c6, roof: 0xb24e30, fascia: 0x14807c, accent: 0xff9a1f, door: 0x5a2a1c, trim: 0x16a39c, awning: 0xe8368f, canopy: 0xf2c24a, crenel: false, snow: false, neon: false, glow: 0 };
     case 'forest':
       return { wall: 0x6a5340, plinth: 0x3a2c22, upper: 0x5a4636, roof: 0x243628, fascia: 0x241810, accent: 0x3d6b3a, door: 0x1a120e, trim: 0x8a6a48, awning: 0x2c4a30, canopy: 0x3a2a1c, crenel: false, snow: false, neon: false, glow: 0 };
     case 'circuitDay':
@@ -145,6 +152,7 @@ export function createCircuitDay(styleOverrides) {
   let quality = 2, shadowSize = 2048;
 
   // animated bits
+  let extras = null; // theme-specific scenery (S.scenery)
   let sea = null, stars = null, floods = null, rainBits = null, rainData = [];
   let visRain = 0;
   let flags = null, flagData = [], ferris = null, gondolas = null, splash = null, splashData = [], carLights = null, tailLights = null, headCones = null, crewRig = null, carMeshes = [];
@@ -473,7 +481,7 @@ export function createCircuitDay(styleOverrides) {
       for (let s = L - 64; s < L + 30; s += T.ds) { const i = Math.floor((((s % L) + L) % L) / T.ds) % N; brake[i] = Math.max(brake[i], 0.45); }
       const bS = T._smooth(brake, 3), lS = T._smooth(load, 4);
       const pos = [], col = [], ar = [], ar2 = [], rc = C(S.road.color);
-      const V = (i, d, sAbs) => { pos.push(T.px[i] + T.nx[i] * d, T.py[i], T.pz[i] + T.nz[i] * d); col.push(rc.r, rc.g, rc.b); ar.push(d, sAbs, T.line[i], bS[i]); ar2.push(T.half[i], lS[i]); };
+      const V = (i, d, sAbs) => { pos.push(T.px[i] + T.nx[i] * d, T.py[i] + T.liftAt(i, d), T.pz[i] + T.nz[i] * d); col.push(rc.r, rc.g, rc.b); ar.push(d, sAbs, T.line[i], bS[i]); ar2.push(T.half[i], lS[i]); };
       for (let i = 0; i < N; i++) {
         const j = (i + 1) % N, s0 = i * T.ds, s1 = (i + 1) * T.ds, a = T.half[i], c = T.half[j];
         V(i, -a, s0); V(j, c, s1); V(i, a, s0);
@@ -762,7 +770,7 @@ export function createCircuitDay(styleOverrides) {
           const j = (i + 1) % N, u = k * 0.5;
           const x = lerp(T.px[i] + T.nx[i] * side * (w - 0.6), T.px[j] + T.nx[j] * side * (w - 0.6), u);
           const z = lerp(T.pz[i] + T.nz[i] * side * (w - 0.6), T.pz[j] + T.nz[j] * side * (w - 0.6), u);
-          spots.push([x, lerp(T.py[i], T.py[j], u), z, (i * 2 + k)]);
+          spots.push([x, lerp(T.py[i] + T.liftAt(i, side * (w - 0.6)), T.py[j] + T.liftAt(j, side * (w - 0.6)), u), z, (i * 2 + k)]);
         }
       }
       // open cylinder + top cap: the bottom cap always sits on the ground or the tyre below (24 instead of 32 triangles)
@@ -859,19 +867,25 @@ export function createCircuitDay(styleOverrides) {
       setStartLights(0);
     }
     // grandstands: stepped concrete, roof, instanced pixel crowd
-    function stand(s, d, len, rows, side) {
+    let standCount = 0;
+    function stand(s, d, len, rows, side, base = null) {
       const rowH = 1.15, rowD = 2.0;
       const p0 = T.at(s, d), th = T.thetaAt(s);
       const sx = Math.cos(th), sz = -Math.sin(th), fx = Math.sin(th), fz = Math.cos(th);
       const totW = rows * rowD;
       // whole structure (seating + roof + posts) must clear the road corridor of every track sample
       if (!tryPlace('stand', p0.x + sx * (totW / 2 + 1.0) * side, p0.z + sz * (totW / 2 + 1.0) * side, totW + 5, len + 3, th)) return false;
+      const SP = S.standPalettes ? S.standPalettes[standCount++ % S.standPalettes.length] : null;
       p0.y = lastGround.hi;
-      footing(props, p0.x + sx * (totW / 2 + 0.5) * side, p0.z + sz * (totW / 2 + 0.5) * side, totW + 5, len + 3, th, 0x8d9099);
+      if (base != null && base > p0.y) { // beside a banked corner the stand is raised on a plinth up to the top of the slope
+        p0.y = base;
+        const h = base - lastGround.lo + 0.8;
+        props.box(p0.x + sx * (totW / 2 + 0.5) * side, lastGround.lo - 0.8 + h / 2, p0.z + sz * (totW / 2 + 0.5) * side, totW + 1.5, h, len + 1, th, SP ? SP.wall : 0x8d9099);
+      } else footing(props, p0.x + sx * (totW / 2 + 0.5) * side, p0.z + sz * (totW / 2 + 0.5) * side, totW + 5, len + 3, th, 0x8d9099);
       const W = (a, y, f) => [p0.x + sx * a * side + fx * f, p0.y + y, p0.z + sz * a * side + fz * f];
       for (let r = 0; r < rows; r++) {
         const a = r * rowD;
-        props.box(p0.x + sx * (a + rowD / 2) * side, p0.y + (r + 1) * rowH / 2, p0.z + sz * (a + rowD / 2) * side, rowD, (r + 1) * rowH, len, th, (fi) => fi === 4 ? (r & 1 ? 0xc2c4ca : 0xb4b6be) : (r & 1 ? 0x4a5a78 : 0x3e4c68), 1 << 5); // pale treads, two-tone blue risers
+        props.box(p0.x + sx * (a + rowD / 2) * side, p0.y + (r + 1) * rowH / 2, p0.z + sz * (a + rowD / 2) * side, rowD, (r + 1) * rowH, len, th, (fi) => fi === 4 ? (r & 1 ? 0xc2c4ca : 0xb4b6be) : SP ? SP.risers[r & 1] : (r & 1 ? 0x4a5a78 : 0x3e4c68), 1 << 5); // pale treads, two-tone blue risers
         for (let f = 0.5; f < len - 0.5; f += 1.05) {
           const aisle = Math.abs(((f + 6) % 12) - 6) < 0.9;
           if (aisle) { if (f % 12 < 1.05) props.box(p0.x + sx * (a + rowD * 0.5) * side + fx * (f - len / 2), p0.y + (r + 1) * rowH + 0.03, p0.z + sz * (a + rowD * 0.5) * side + fz * (f - len / 2), rowD, 0.06, 1.3, th, 0x6e727c, 1 << 5); continue; } // stairway
@@ -886,15 +900,15 @@ export function createCircuitDay(styleOverrides) {
       }
       const tot = rows * rowD, roofY = rows * rowH + 3.6;
       // back and end walls close the structure; a cantilever roof rises toward the track on raked steel trusses
-      props.box(p0.x + sx * (tot + 0.35) * side, p0.y + (roofY - 0.4) / 2, p0.z + sz * (tot + 0.35) * side, 0.5, roofY - 0.4, len + 0.6, th, 0x7d828c);
+      props.box(p0.x + sx * (tot + 0.35) * side, p0.y + (roofY - 0.4) / 2, p0.z + sz * (tot + 0.35) * side, 0.5, roofY - 0.4, len + 0.6, th, SP ? SP.wall : 0x7d828c);
       for (const e of [-1, 1]) {
         const f = e * (len / 2 + 0.15), topY = rows * rowH + 1.1;
-        props.quad(W(0, 0, f), W(tot + 0.3, 0, f), W(tot + 0.3, topY, f), W(0, 1.1, f), 0x8a8e98);
+        props.quad(W(0, 0, f), W(tot + 0.3, 0, f), W(tot + 0.3, topY, f), W(0, 1.1, f), SP ? SP.wall : 0x8a8e98);
       }
       const rBack = tot + 1.4, rFront = tot * 0.18, yB = roofY, yF = roofY + 1.5;
-      props.quad(W(rBack, yB, -len / 2 - 1), W(rBack, yB, len / 2 + 1), W(rFront, yF, len / 2 + 1), W(rFront, yF, -len / 2 - 1), 0xd9dbe0);
-      props.quad(W(rBack, yB + 0.3, -len / 2 - 1), W(rBack, yB + 0.3, len / 2 + 1), W(rFront, yF + 0.3, len / 2 + 1), W(rFront, yF + 0.3, -len / 2 - 1), 0xc4c8d0);
-      props.quad(W(rFront, yF - 0.35, -len / 2 - 1), W(rFront, yF - 0.35, len / 2 + 1), W(rFront, yF + 0.45, len / 2 + 1), W(rFront, yF + 0.45, -len / 2 - 1), 0x2a5fb8); // fascia
+      props.quad(W(rBack, yB, -len / 2 - 1), W(rBack, yB, len / 2 + 1), W(rFront, yF, len / 2 + 1), W(rFront, yF, -len / 2 - 1), SP ? SP.roof : 0xd9dbe0);
+      props.quad(W(rBack, yB + 0.3, -len / 2 - 1), W(rBack, yB + 0.3, len / 2 + 1), W(rFront, yF + 0.3, len / 2 + 1), W(rFront, yF + 0.3, -len / 2 - 1), SP ? SP.roof : 0xc4c8d0);
+      props.quad(W(rFront, yF - 0.35, -len / 2 - 1), W(rFront, yF - 0.35, len / 2 + 1), W(rFront, yF + 0.45, len / 2 + 1), W(rFront, yF + 0.45, -len / 2 - 1), SP ? SP.fascia : 0x2a5fb8); // fascia
       props.quad(W(rBack, yB - 0.6, -len / 2 - 1), W(rBack, yB - 0.6, len / 2 + 1), W(rBack, yB + 0.3, len / 2 + 1), W(rBack, yB + 0.3, -len / 2 - 1), 0x9da1aa); // 0.9 m rear fascia
       const nT = Math.max(2, Math.round(len / 10));
       for (let q = 0; q <= nT; q++) {
@@ -1189,6 +1203,7 @@ export function createCircuitDay(styleOverrides) {
         farm: { wall: [0xd8d2c4, 0xa8483a, 0xc9bfa8, 0x8a6a4a], roof: [0x6a3a2e, 0x4a4e56, 0x7a4a36], trim: 0xf0ece2 },
         chalet: { wall: [0x6b4228, 0x7a4e30, 0x5a3822], roof: [0xe8eef4, 0xdde6ee], trim: 0xe8dcc8 },
         villa: { wall: [0xf2ece0, 0xeadfc8, 0xf6f2ea], roof: [0xb8603a, 0xa8553a, 0xc47048], trim: 0x3a6a9a },
+        pueblo: { wall: [0xd9663c, 0x1f9e9a, 0xe8a42c, 0xd2467a, 0xf1e2c4], roof: [0x8a3c28, 0xa84c30], trim: 0xf6ecd8, flat: true },
         adobe: { wall: [0xb88a60, 0xa87a52, 0xc49a70], roof: [0x6a4a36, 0x7a5a44], trim: 0x3a2a20, flat: true },
         cabin: { wall: [0x4a3626, 0x5a4230, 0x3e2e22], roof: [0x2a3a30, 0x343a3a], trim: 0xc8c0a0 },
       }[S.houses] || null;
@@ -1326,6 +1341,7 @@ export function createCircuitDay(styleOverrides) {
         got++;
       }
     }
+    if (S.scenery) extras = S.scenery({ T, S, group, keep, std, addMesh, stand, sectorize });
     addMesh(props, mats.walls, 'props', true, true);
     if (neonStrips.length) {
       const mesh = new THREE.InstancedMesh(BOX, keep(new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.2, 3.2) })), neonStrips.length);
@@ -1369,7 +1385,7 @@ export function createCircuitDay(styleOverrides) {
       const poles = new THREE.InstancedMesh(poleGeo, keep(std({ color: 0xd8dbe2 })), flagSpots.length);
       flags = new THREE.InstancedMesh(flagGeo, keep(std({ side: THREE.DoubleSide })), flagSpots.length);
       const m4 = new THREE.Matrix4(), tc = new THREE.Color();
-      const fc = [0xe6261f, 0xffd21f, 0x2c6fe0, 0xffffff, 0x35c46a, 0xff7a1a];
+      const fc = S.flagColors || [0xe6261f, 0xffd21f, 0x2c6fe0, 0xffffff, 0x35c46a, 0xff7a1a];
       flagData = flagSpots.map(([x, y, z, th, r], i) => {
         poles.setMatrixAt(i, m4.makeTranslation(x, y, z));
         flags.setColorAt(i, tc.setHex(fc[Math.floor(r * 997) % fc.length]));
@@ -1545,7 +1561,7 @@ export function createCircuitDay(styleOverrides) {
       .filter(([b]) => b && b.p.length).map(([b, m, n, cast]) => addMesh(b, m, n, cast, true));
     // ---- trees: dense instanced clusters in varied greens / yellows / oranges ----
     {
-      const palettes = S.trees === 'desert' ? [
+      const palettes = S.treePalettes || (S.trees === 'desert' ? [
         [0x5c7a52, 0x66845a, 0x50704c, 0x6f8a60], // moonlit sage cactus
         [0x7d7650, 0x8a8058, 0x6c6a4a, 0x968c64], // dry scrub
       ] : S.trees === 'coastal' ? [
@@ -1568,7 +1584,7 @@ export function createCircuitDay(styleOverrides) {
         [0xc49a34, 0xd2ae44, 0x9aa23a, 0xb8862e], // turning: ochre
         [0xb8642a, 0xa44e26, 0xc87c30, 0xc49a34], // turning: rust
         [0x3a7a30, 0xc49a34, 0xb8642a, 0x5a9a3e], // mixed
-      ];
+      ]);
       const spots = [];
       const tryTree = (x, z, kind, pal) => {
         if (x < X0 + 30 || x > X1 - 30 || z < Z0 + 30 || z > Z1 - 30) return false;
@@ -1898,7 +1914,8 @@ export function createCircuitDay(styleOverrides) {
       const pos = [], col = [], uv = [];
       const pushV = (x, y, z, c, u = 0, v = 0) => { pos.push(x, y, z); col.push(c[0], c[1], c[2]); uv.push(u, v); };
       const wet = (x, z) => S.sea && S.sea.mask(x, z) > 0.25;
-      if (kind === 'city') {
+      if (kind === 'volcano') volcanoHorizon((x, y, z, c) => pushV(x, y, z, c), mx, mz, haze);
+      else if (kind === 'city') {
         // skyline: flat building slabs facing the circuit, window texture (lit windows stay below the bloom threshold)
         const HR = rng(91), skyB = C(S.sky.bot);
         // window-textured slab: bottom hazed 50 % toward the horizon colour, dark roof cap strip (samples the unlit wall texel)
@@ -2319,6 +2336,7 @@ export function createCircuitDay(styleOverrides) {
     time += dt; fx.time = time;
     const fxp = v || { x: camera.position.x, y: 0, z: camera.position.z, half: 90, dist: 40 };
     sky.position.copy(camera.position);
+    extras?.update(time);
     sky.material.uniforms.cTime.value = time;
     if (sea) { sea.position.x = camera.position.x; sea.position.z = camera.position.z; sea.material.color.copy(S.sea.color).offsetHSL(0, 0, Math.sin(time * 0.7) * 0.012); }
     if (stars) stars.position.copy(camera.position);
@@ -2496,7 +2514,7 @@ export function createCircuitDay(styleOverrides) {
     for (const o of disposables) o.dispose?.();
     sun?.shadow.map?.dispose();
     group.clear();
-    startLights = null; disposables.length = 0; placements.length = 0; hills.length = 0; scene = null; crewRig = null; flagData = []; splashData = []; reserved.length = 0;
+    extras = null; startLights = null; disposables.length = 0; placements.length = 0; hills.length = 0; scene = null; crewRig = null; flagData = []; splashData = []; reserved.length = 0;
     sea = stars = floods = ferris = gondolas = flags = splash = rainBits = headCones = carLights = tailLights = null; rainData = []; visRain = 0; carMeshes = []; group.userData = {};
   }
 

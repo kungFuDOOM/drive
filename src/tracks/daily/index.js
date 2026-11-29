@@ -11,6 +11,7 @@
 // Keep old entries and files forever: past days and the owner replay still load them.
 
 export const DAILY_ONLY_TRACKS = {
+  'marigold': () => import('./marigold.js'),
   // 'harbourloop': () => import('./harbourloop.js'),
 };
 

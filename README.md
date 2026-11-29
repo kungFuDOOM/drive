@@ -35,6 +35,8 @@ npm test         # vitest unit tests (lap counting, lap timer/sectors, ghost, pr
 ## Circuits
 Six original layouts (real circuits only inspired corner types). Citadel Circuit (day), Highpine Ring (snow), Dripwood Vale (rain forest), Sandglass Circuit (desert night), Lampwick Mile (neon streets), Saltspray Coast (day). Pick one for a quick race or time trial; a career visits each in that order. The career hub and the standings show the next round's circuit behind the panel.
 
+Daily-only maps are not on track select. To check one before its day, run `npm run dev` and open `http://localhost:5173/drive/?autostart=1&track=marigold&mode=tt` (dev server only; autopilot starts on, press T to drive). `track=marigold` is a road course on the `fiesta` theme with one banked corner (`banking` in its track file; the maths is in `src/track.js`).
+
 ## Progression
 - The **Speedway** class is locked until you finish top 3 in a GP Race. Time Trial does not count toward the unlock.
 - Lock and unlock messages appear in the menu and results.
