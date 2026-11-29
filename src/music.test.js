@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Audio } from './audio.js';
+import { Audio, RACE_MUSIC_KEY } from './audio.js';
 import { MusicPlayer, Playlist, RACE_TRACKS, MENU_TRACK, RACE_LEVEL, ENGINE_DUCK, VOICE_DUCK, musicFormats } from './music.js';
 
 function fakeCtx() {
@@ -99,5 +99,76 @@ describe('gesture gate', () => {
     expect(a.player).toBeNull();
     expect(a.muted).toBe(true);
     globalThis.window = had;
+  });
+});
+
+describe('race music option', () => {
+  const store = (init = {}) => {
+    const data = { ...init };
+    globalThis.localStorage = { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); } };
+    return data;
+  };
+  const wired = () => {
+    const { p, ctx } = make(), a = new Audio();
+    a.ctx = ctx; a.player = p;
+    return { a, p, ctx };
+  };
+
+  it('defaults to on, including for a junk saved value', () => {
+    store();
+    expect(new Audio().raceMusic).toBe(true);
+    for (const junk of ['', 'false', 'off', 'banana']) {
+      store({ [RACE_MUSIC_KEY]: junk });
+      expect(new Audio().raceMusic).toBe(true);
+    }
+  });
+
+  it('round-trips through localStorage without touching mute', () => {
+    const data = store();
+    new Audio().setRaceMusic(false);
+    expect(data).toEqual({ 'racer-race-music': '0' });
+    const again = new Audio();
+    expect(again.raceMusic).toBe(false);
+    expect(again.muted).toBe(false);
+    again.setRaceMusic(true);
+    expect(new Audio().raceMusic).toBe(true);
+  });
+
+  it('keeps the menu loop playing when race music is off', async () => {
+    store({ [RACE_MUSIC_KEY]: '0' });
+    const { a, p } = wired();
+    a.setMusic('menu'); await settle();
+    expect(p.voice.name).toBe(MENU_TRACK);
+    a.newRace(); a.setMusic('off'); await settle();
+    a.setMusic('race');
+    expect(p.voice).toBeNull();
+    expect(a.music).toBe(false); // no fallback synth either
+    a.setMusic('menu');
+    expect(p.voice.name).toBe(MENU_TRACK);
+  });
+
+  it('stops and resumes the same race track when flipped mid-race', async () => {
+    store();
+    const { a, p, ctx } = wired();
+    a.newRace(); await settle();
+    a.setMusic('race');
+    ctx.currentTime = 12;
+    a.setRaceMusic(false); a.setMusic('race');
+    expect(p.voice).toBeNull();
+    expect(ctx.sources.at(-1).stopped).toBe(true);
+    ctx.currentTime = 30;
+    a.setRaceMusic(true); a.setMusic('race');
+    expect(p.voice.name).toBe(RACE_TRACKS[0]);
+    expect(p.voice.source.offset).toBeCloseTo(12);
+    // flipped while paused: silent until resume, then back at the saved position
+    ctx.currentTime = 35;
+    a.setMusic('hold');
+    a.setRaceMusic(false); a.setMusic('hold');
+    a.setRaceMusic(true); a.setMusic('hold');
+    expect(p.voice).toBeNull();
+    a.setMusic('race');
+    expect(p.voice.source.offset).toBeCloseTo(17);
+    a.newRace();
+    expect(p.raceTrack).toBe(RACE_TRACKS[1]); // toggling never advanced the playlist
   });
 });

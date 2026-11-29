@@ -40,6 +40,8 @@ export function musicForState(state, phase) {
   if (state === 'racing') return phase === 'countdown' ? 'off' : 'race';
   return 'menu';
 }
+/** Race music preference. On by default: only a saved '0' turns it off, so a missing or junk value means on. */
+export const RACE_MUSIC_KEY = 'racer-race-music';
 /**
  * Target for the engine gain node. `cut` is the upshift fuel cut (1 or 0.15). `duck` is voice ducking (0..1).
  * Returns 0 when the engine is off.
@@ -66,7 +68,7 @@ export function gearModel(v, vTop, cur = 0) {
 }
 
 export class Audio {
-  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.step = 0; this._musicOn = false; this.player = null; this._synthDuck = 1; }
+  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.raceMusic = localStorage.getItem(RACE_MUSIC_KEY) !== '0'; this.step = 0; this._musicOn = false; this.player = null; this._synthDuck = 1; }
   /** Fallback synth loop. Toggling does not rewind `step` or schedule a second copy; the music bus just opens or closes. */
   get music() { return this._musicOn; }
   set music(on) {
@@ -81,7 +83,9 @@ export class Audio {
   setMusic(mode) {
     if (!this.player) return;
     const voice = !!this.voiceDuck;
-    this.player.update(mode, { engine: mode === 'race', voice });
+    // Race music off silences only the race loop. The playlist and track position are untouched, and the menu loop still plays.
+    const want = mode === 'race' && !this.raceMusic ? 'off' : mode;
+    this.player.update(want, { engine: want === 'race', voice });
     const on = this.player.needsFallback(), duck = voice ? VOICE_DUCK : 1;
     if (on !== this.music || duck !== this._synthDuck) {
       this._synthDuck = duck;
@@ -89,6 +93,8 @@ export class Audio {
       else if (on) this.mg.gain.setTargetAtTime(MUSIC_GAIN * duck, this.ctx.currentTime, 0.08);
     }
   }
+  /** Takes effect on the next setMusic call. */
+  setRaceMusic(on) { this.raceMusic = !!on; localStorage.setItem(RACE_MUSIC_KEY, this.raceMusic ? '1' : '0'); }
   init() {
     if (this.ctx) { this.ctx.resume?.(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;

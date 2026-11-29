@@ -307,7 +307,14 @@ function applyBroadcastControls() {
   $('voiceLevel').setAttribute('aria-valuetext', Math.round(opts.voiceVolume * 100) + ' percent');
   $('voiceLevelValue').textContent = off ? 'MUTED' : Math.round(opts.voiceVolume * 100) + '%';
   voice.setSettings(opts);
+  for (const id of ['optRaceMusic', 'pRaceMusic']) {
+    $(id).textContent = audio.raceMusic ? 'RACE MUSIC ON' : 'RACE MUSIC OFF';
+    $(id).setAttribute('aria-pressed', String(audio.raceMusic));
+  }
+  $('optRaceMusic').classList.toggle('sel', audio.raceMusic);
 }
+function toggleRaceMusic() { audio.setRaceMusic(!audio.raceMusic); syncMusic(); applyBroadcastControls(); }
+for (const id of ['optRaceMusic', 'pRaceMusic']) $(id).addEventListener('click', toggleRaceMusic);
 function applyVibration() {
   const on = !!opts.vibration;
   if ($('optVibe')) seg('optVibe').forEach((b) => b.classList.toggle('sel', (b.dataset.v === 'on') === on));
