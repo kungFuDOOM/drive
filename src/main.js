@@ -1175,7 +1175,7 @@ function rebuildMinimap() {
   const g = c.getContext('2d');
   g.fillStyle = '#0c1218'; g.fillRect(0, 0, S, S);
   g.lineJoin = 'round'; g.lineCap = 'round';
-  const road = track.themeId === 'desertNight' ? '#e0b15a' : track.themeId === 'neonStreet' ? '#ff7ad4' : track.themeId === 'coastal' ? '#f0d7a4' : track.themeId === 'fiesta' ? '#ffb04a' : '#d5deea';
+  const road = track.themeId === 'desertNight' ? '#e0b15a' : track.themeId === 'neonStreet' ? '#ff7ad4' : track.themeId === 'coastal' ? '#f0d7a4' : track.themeId === 'fiesta' ? '#ffb04a' : ({ spaceport: '#ffd0b0', orchard: '#f0a030', capital: '#ffc4da' })[track.themeId] || '#d5deea';
   const path = () => { g.beginPath(); for (let i = 0; i <= track.n; i += 2) { const k = i % track.n; i ? g.lineTo(mapX(track.px[k]), mapY(track.pz[k])) : g.moveTo(mapX(track.px[k]), mapY(track.pz[k])); } g.closePath(); };
   g.strokeStyle = '#07090c'; g.lineWidth = 11; path(); g.stroke();
   g.strokeStyle = road; g.lineWidth = 7; path(); g.stroke();
