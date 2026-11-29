@@ -96,7 +96,7 @@ describe('past-day leaderboards', () => {
   });
   // the rule itself lives in the database; these pin the migration's text
   it('is enforced in the migration, which also keeps IP hashes and hidden runs out', () => {
-    const sql = file('../../supabase/migrations/20261128_drive_admin.sql');
+    const sql = file('../../supabase/migrations/20261129000000_drive_baseline.sql');
     expect(sql).toMatch(/p_day_id = to_char\(now\(\) at time zone 'America\/Los_Angeles'[^\n]*\n\s*or public\.drive_is_admin\(\) as open/);
     expect(sql).toContain("'total', case when a.open then");
     expect(sql).toContain("else '[]'::json end");

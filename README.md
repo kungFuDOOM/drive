@@ -105,3 +105,6 @@ Rain may start mid-race (default "RAIN?" setting): it lowers grip, tires wear (s
 - Matching same-grid q2 MSAA4 932x430 render: **156 scene draw calls -> 119** (10 cars), with no performance regression claimed for a physical iPhone from the software-rendered desktop test.
 - AI grass excursions beyond the kerb at Easy/Medium/Hard, seeds 11/202/3033: **0 frames** (nine whole 10-car three-lap races). Normal seeds 11/202 previously measured 0.195%/0.361%.
 - Dry solo-lap bots with identical steering: **brake 42.88 s / lift-only 51.38 s / flat-out 46.72 s**. Lift-only goes off for 21.83% of frames. These are game simulation benchmarks, not a claim of real-F1 fidelity.
+
+## Backend
+The daily leaderboard and `admin.html` use Drive's own Supabase project. The URL and publishable key live in `src/supabaseConfig.js`; a build can override them with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The database is `supabase/migrations/` (its header says how to add an admin).

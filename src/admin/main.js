@@ -1,9 +1,9 @@
 // admin.html: the owner's Drive page (track tester, stats, a day's runs, action log). Not linked from the game.
-// Sign-in is an email link to an existing account listed in pokejam_admins; the database checks every call
-// (migration 20261128_drive_admin.sql). The session has its own storage key, apart from the game.
+// Sign-in is an email link to an existing account listed in drive_admins; the database checks every call
+// (migration 20261129000000_drive_baseline.sql). The session has its own storage key, apart from the game.
 import { createClient } from '@supabase/supabase-js';
 import './admin.css';
-import { API_BASE, API_KEY } from '../daily/api.js';
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabaseConfig.js';
 import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
 import { addDays, dayId } from '../daily/date.js';
 import { esc } from '../html.js';
@@ -14,7 +14,7 @@ import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
 import { openVideoDialog } from './videoUi.js';
 
 const root = document.querySelector('#admin');
-const sb = createClient(API_BASE.replace(/\/rest\/v1$/, ''), API_KEY, { auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,{ auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
 
 const shell = (inner) => { root.innerHTML = `<main><header><h1>Drive admin</h1><span data-who></span></header>${inner}</main>`; };
 const signOutButton = () => root.querySelector('[data-out]')?.addEventListener('click', () => sb.auth.signOut().then(() => location.reload()));
