@@ -6,7 +6,7 @@ export const HAIRPINS = {
   citadel: [
     { id: 'crown', name: 'Crown Hairpin', s0: 740, s1: 910, apex: 796 },
     { id: 'plunge', name: 'Plunge Chicane', s0: 960, s1: 1100, apex: [1020, 1065] },
-    { id: 'squeeze', name: 'Citadel Squeeze', s0: 1240, s1: 1630, apex: [1371, 1430, 1490, 1530], walled: true },
+    { id: 'squeeze', name: 'Citadel Squeeze', s0: 1240, s1: 1635, apex: [1374, 1494], walled: true },
     { id: 'moat', name: 'Moat Sweep', s0: 1650, s1: 1830, apex: 1722 },
   ],
   highpine: [

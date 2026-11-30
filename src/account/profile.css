@@ -28,7 +28,9 @@
   #profile .shell { overflow-y: auto; }
   .profile-body { display: flex; flex-direction: column; flex: 0 0 auto; }
   .profile-side, .profile-laps { overflow: visible; }
-  #profile .actions { margin-top: 0; }
+  /* BACK stays on screen however long the page is, and above Safari's bottom bar */
+  #profile.front.screen { height: 100vh; height: 100dvh; bottom: auto; }
+  #profile .actions { margin-top: 0; position: sticky; bottom: 0; z-index: 5; }
 }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) {
   #profile .brandbar { min-height: 44px; }

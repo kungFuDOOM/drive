@@ -20,6 +20,13 @@ describe('responsive race setup layout', () => {
     expect(css).toMatch(/#menu \.tmeta \{ flex: 1 1 0; \}/);
   });
 
+  it('pins BACK on screen where the whole Daily or Profile hub scrolls in portrait', () => {
+    for (const [file, actions] of [['daily/daily.css', '#daily \\.daily-hub \\.actions'], ['account/profile.css', '#profile \\.actions']]) {
+      const sheet = readFileSync(join(root, file), 'utf8');
+      expect(sheet).toMatch(new RegExp(`@media \\(max-aspect-ratio: 1/1\\) \\{[\\s\\S]*?${actions} \\{[^}]*position: sticky; bottom: 0;`));
+    }
+  });
+
   it('keeps the long locked-class label and compact secondary audio caption', () => {
     expect(css).toMatch(/#menu #clsSpeedway \{ flex: 1 1 138px; min-width: 146px/);
     expect(css).toMatch(/#menu \.broadcast-short \{ display: none; \}/);
