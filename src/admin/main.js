@@ -1,36 +1,60 @@
 // admin.html: the owner's Drive page (track tester, stats, a day's runs, action log). Not linked from the game.
-// Sign-in is an email link to an existing account listed in drive_admins; the database checks every call
-// (migration 20261129000000_drive_baseline.sql). The session has its own storage key, apart from the game.
+// Sign-in is an email (a code to type here, or a link) to an existing account listed in drive_admins; the database
+// checks every call (migration 20261129000000_drive_baseline.sql). The session has its own storage key, apart
+// from the game, and stays on this device until sign-out.
 import { createClient } from '@supabase/supabase-js';
 import './admin.css';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabaseConfig.js';
 import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
 import { addDays, dayId } from '../daily/date.js';
 import { esc } from '../html.js';
-import { adminGate, adminRedirect, sendLink } from './auth.js';
+import { adminGate, adminRedirect, clearPending, readPending, savePending, sendLink, verifyCode } from './auth.js';
 import { TURNSTILE_KEY, mountCaptcha } from './captcha.js';
 import { scheduleAhead, trackList } from './trackList.js';
 import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
 import { openVideoDialog } from './videoUi.js';
 
 const root = document.querySelector('#admin');
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,{ auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,{ auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
 
 const shell = (inner) => { root.innerHTML = `<main><header><h1>DriveGP admin</h1><span data-who></span></header>${inner}</main>`; };
 const signOutButton = () => root.querySelector('[data-out]')?.addEventListener('click', () => sb.auth.signOut().then(() => location.reload()));
 
 function signIn() {
-  shell(`<form data-form><p>Admins only. Enter your email and we'll send you a sign-in link.</p>
-    <input type="email" name="email" required autocomplete="email" aria-label="Email"> <button class="btn" type="submit">Send link</button>
-    <div data-captcha></div><p class="note" data-msg role="status"></p></form>`);
+  shell(`<form data-form><p>Admins only. Enter your email and we'll send you a sign-in code and link.</p>
+    <input type="email" name="email" required autocomplete="email" aria-label="Email"> <button class="btn" type="submit">Send email</button>
+    <div data-captcha></div><p class="note" data-msg role="status"></p></form>
+    <form data-code-form hidden><p><label for="code">Enter the 6-digit code from the email</label></p>
+    <input id="code" name="code" required inputmode="numeric" autocomplete="one-time-code"> <button class="btn" type="submit">Sign in</button>
+    <p class="note" data-code-msg role="status"></p></form>`);
   const form = root.querySelector('[data-form]'), msg = root.querySelector('[data-msg]');
+  const codeForm = root.querySelector('[data-code-form]'), codeMsg = root.querySelector('[data-code-msg]');
   const captcha = mountCaptcha(root.querySelector('[data-captcha]'));
+  let sentTo = readPending(localStorage);
+  if (sentTo) { form.elements.email.value = sentTo; codeForm.hidden = false; }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (TURNSTILE_KEY && !captcha()) { msg.textContent = 'Complete the bot check first.'; return; }
-    const { error } = await sendLink(sb, new FormData(form).get('email'), adminRedirect(location), captcha());
+    const email = String(new FormData(form).get('email')).trim();
+    const { error } = await sendLink(sb, email, adminRedirect(location), captcha());
     captcha.reset();
-    msg.textContent = error ? `Couldn't send it: ${error.message}` : 'Check your email for the sign-in link.';
+    msg.textContent = error ? `Couldn't send it: ${error.message}` : 'Check your email. Type the code below, or open the link to sign in in your browser.';
+    if (error) return;
+    sentTo = email;
+    savePending(localStorage, email);
+    codeForm.reset();
+    codeForm.hidden = false;
+    codeMsg.textContent = '';
+  });
+  codeForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = codeForm.querySelector('button');
+    button.disabled = true;
+    codeMsg.textContent = 'Checking…';
+    const { error } = await verifyCode(sb, sentTo, new FormData(codeForm).get('code'));
+    if (!error) { location.reload(); return; }
+    codeMsg.textContent = `Couldn't sign in: ${error.message}`;
+    button.disabled = false;
   });
 }
 
@@ -89,6 +113,7 @@ function dashboard(email) {
 }
 
 const gate = await adminGate(sb);
+if (gate.state !== 'signin') clearPending(localStorage);
 if (gate.state === 'signin') signIn();
 else if (gate.state === 'ok') dashboard(gate.email);
 else {
