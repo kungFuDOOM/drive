@@ -4,25 +4,27 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#101820" />
-<title>Drive</title>
-<meta name="description" content="Drive: a fast arcade racing game that runs right in your browser." />
+<title>DriveGP</title>
+<meta name="description" content="DriveGP: a fast arcade racing game that runs right in your browser." />
 <link rel="canonical" href="https://drivegp.xyz/" />
 <meta property="og:type" content="website" />
-<meta property="og:site_name" content="Drive" />
-<meta property="og:title" content="Drive" />
+<meta property="og:site_name" content="DriveGP" />
+<meta property="og:title" content="DriveGP" />
 <meta property="og:description" content="A fast arcade racing game that runs right in your browser." />
 <meta property="og:url" content="https://drivegp.xyz/" />
 <meta property="og:image" content="https://drivegp.xyz/og-image.png" />
 <meta property="og:image:type" content="image/png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="Drive: an open-wheel race car at night on a city circuit, with the DRIVE title" />
+<meta property="og:image:alt" content="DriveGP in yellow and red pixel lettering with the tagline Arcade Open-Wheel Racing and drivegp.xyz, above an open-wheel race car on a night circuit" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="Drive" />
+<meta name="twitter:title" content="DriveGP" />
 <meta name="twitter:description" content="A fast arcade racing game that runs right in your browser." />
 <meta name="twitter:image" content="https://drivegp.xyz/og-image.png" />
 <link rel="apple-touch-icon" sizes="180x180" href="https://drivegp.xyz/apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="32x32" href="https://drivegp.xyz/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="16x16" href="https://drivegp.xyz/favicon-16.png" />
+<link rel="icon" type="image/svg+xml" sizes="any" href="https://drivegp.xyz/favicon.svg" />
 <style>
   :root { --sa-t: env(safe-area-inset-top, 0px); --sa-r: env(safe-area-inset-right, 0px); --sa-b: env(safe-area-inset-bottom, 0px); --sa-l: env(safe-area-inset-left, 0px);
           --fs: clamp(9px, min(2.7vh, 1.9vw), 14px); --pad: 6px; --mm: clamp(64px, min(24vh, 27vw), 120px); --tb: clamp(48px, min(17vh, 20vw), 84px); }
@@ -228,7 +230,7 @@
   <div id="menu" class="screen front" data-view="home">
     <div class="shell">
       <header class="brandbar">
-        <h1 class="logo"><span class="logo-mark">DRIVE</span><small>ARCADE OPEN-WHEEL RACING</small></h1>
+        <h1 class="logo"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span><small>ARCADE OPEN-WHEEL RACING</small></h1>
         <div class="modes" id="optMode" role="tablist">
           <button type="button" class="mode nav sel" data-v="race" role="tab"><b>RACE</b><small>10-CAR RACE</small></button>
           <button type="button" class="mode nav" data-v="career" role="tab"><b>CAREER</b><small>FULL SEASON</small></button>
@@ -295,7 +297,7 @@
   </div>
 
   <div id="broadcastIntro" class="hidden" role="group" aria-label="Race introduction. Tap or press any key to skip.">
-    <div id="introEyebrow">DRIVE  ·  RACE DAY</div>
+    <div id="introEyebrow">DRIVEGP  ·  RACE DAY</div>
     <div id="introTitleCard" hidden><div id="introShot">ON THE GRID</div><h2 id="introLocation"></h2><div id="introDetails"></div></div>
     <div id="introSkip">TAP OR ANY KEY TO SKIP ››</div>
   </div>
@@ -335,7 +337,7 @@
   <div id="career" class="screen sub front hidden">
     <div class="shell hub">
       <header class="brandbar">
-        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE</span></div>
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
         <h2 id="carTitle" class="hub-title">CAREER</h2>
         <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
       </header>
@@ -360,7 +362,7 @@
   <div id="standings" class="screen sub front hidden">
     <div class="shell hub">
       <header class="brandbar">
-        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE</span></div>
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
         <h2 class="hub-title">STANDINGS</h2>
         <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
       </header>
@@ -374,7 +376,7 @@
   <div id="daily" class="screen sub front hidden">
     <div class="shell hub daily-hub">
       <header class="brandbar">
-        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE</span></div>
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
         <h2 class="hub-title">DAILY</h2>
         <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
       </header>
@@ -415,7 +417,7 @@
   <div id="leaderboard" class="screen sub front hidden">
     <div class="shell hub lb-hub">
       <header class="brandbar">
-        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE</span></div>
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
         <h2 class="hub-title">LEADERBOARD</h2>
         <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
       </header>
@@ -469,7 +471,7 @@
   <div id="recruit" class="screen sub front hidden">
     <div class="shell hub recruit-hub">
       <header class="brandbar">
-        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE</span></div>
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
         <h2 class="hub-title">SPEEDWAY OFFER</h2>
         <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
       </header>
