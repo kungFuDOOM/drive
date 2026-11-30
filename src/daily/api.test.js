@@ -14,7 +14,7 @@ describe('daily api', () => {
     expect(url).toBe(`${API_BASE}/rpc/drive_submit_run`);
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ apikey: API_KEY, 'Content-Type': 'application/json' });
-    expect(JSON.parse(init.body)).toEqual({ p_day_id: '2026-11-27', p_track_id: 'citadel', p_twist: 'dry', p_player_id: 'p', p_name: 'Ada', p_time_ms: 80000, p_path: 'p1:x' });
+    expect(JSON.parse(init.body)).toEqual({ p_day_id: '2026-11-27', p_track_id: 'citadel', p_twist: 'dry', p_player_id: 'p', p_name: 'Ada', p_time_ms: 80000, p_path: 'p1:x', p_started_at: null });
 
     send.mockResolvedValue(reply({ total: 0, top: [], me: null }));
     await api.leaderboard('2026-11-27', 'p');
@@ -76,20 +76,20 @@ describe('submitter', () => {
   it('sends a lap as Driver when unnamed, and retries a failed send only once', async () => {
     const submitRun = vi.fn(async () => ({ ok: false, offline: true, error: 'offline' }));
     const s = createSubmitter({ api: { submitRun }, player });
-    const e = s.submit(map, 80.1234, ghost);
+    const e = s.submit(map, 80.1234, ghost, Date.UTC(2026, 10, 27, 20));
     expect(e.status).toBe('sending');
     await s.finish(e);
     await s.finish(e);
     expect(submitRun).toHaveBeenCalledTimes(2);
     expect(e).toMatchObject({ status: 'failed', offline: true });
-    expect(submitRun.mock.calls[0][0]).toMatchObject({ ...map, playerId: 'p', name: 'Driver', timeMs: 80123 });
+    expect(submitRun.mock.calls[0][0]).toMatchObject({ ...map, playerId: 'p', name: 'Driver', timeMs: 80123, startedAt: '2026-11-27T20:00:00.000Z' });
   });
 
   it('keeps the rank, and skips laps the server would refuse', async () => {
     const s = createSubmitter({ api: { submitRun: async () => ({ ok: true, data: { official: true, rank: 4 } }) }, player });
-    expect(s.submit(map, 5, ghost)).toBeNull();
-    expect(s.submit(map, 80, null)).toBeNull();
-    const e = s.submit(map, 80, ghost);
+    expect(s.submit(map, 5, ghost, 0)).toBeNull();
+    expect(s.submit(map, 80, null, 0)).toBeNull();
+    const e = s.submit(map, 80, ghost, 0);
     await s.settled();
     expect(e).toMatchObject({ status: 'sent', official: true, rank: 4 });
   });

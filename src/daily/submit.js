@@ -15,6 +15,7 @@ export function createSubmitter({ api, player, onAnswer }) {
       e.status = r.ok ? 'sent' : 'failed';
       e.official = r.ok ? r.data.official : null;
       e.rank = r.ok ? r.data.rank : null;
+      e.bestMs = r.ok ? r.data.best_ms ?? null : null; // the time the server holds for this player and day
       e.offline = !r.ok && r.offline;
       try { onAnswer?.(e); } catch { /* bookkeeping must not break the send chain */ }
       return e;
@@ -23,17 +24,20 @@ export function createSubmitter({ api, player, onAnswer }) {
   }
 
   return {
-    /** map: { dayId, trackId, twist }; time in seconds; ghost: that lap's recording. Returns the entry, or null if unsendable. */
-    submit(map, time, ghost) {
+    /**
+     * map: { dayId, trackId, twist }; time in seconds; ghost: that lap's recording; startedAt: when the lap began (ms).
+     * Returns the entry, or null if unsendable.
+     */
+    submit(map, time, ghost, startedAt) {
       try {
         const timeMs = Math.round(time * 1000), path = encodePath(ghost);
         if (!path || !(timeMs >= MIN_MS && timeMs <= MAX_MS)) return null;
-        return this.resend({ dayId: map.dayId, trackId: map.trackId, twist: map.twist, playerId: player.id, name: publicName(player.name), timeMs, path });
+        return this.resend({ dayId: map.dayId, trackId: map.trackId, twist: map.twist, playerId: player.id, name: publicName(player.name), timeMs, path, startedAt: new Date(startedAt).toISOString() });
       } catch { return null; } // never into the race loop
     },
     /** Send an already encoded run (one kept from earlier). */
     resend(run) {
-      entry = { run, status: 'sending', official: null, rank: null, offline: false, retried: false, done: null };
+      entry = { run, status: 'sending', official: null, rank: null, bestMs: null, offline: false, retried: false, done: null };
       send(entry);
       return entry;
     },

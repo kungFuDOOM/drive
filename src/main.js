@@ -40,13 +40,14 @@ import './daily/daily.css';
 import { createDailyUi } from './daily/ui.js';
 import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
 import { dailyTracks } from './tracks/daily/index.js';
-import { createOfficialRuns, getOfficial } from './daily/official.js';
+import { createOfficialRuns, getOfficial, lapCounts } from './daily/official.js';
 import { DAILY_RULES, applyTwist } from './daily/rules.js';
 import { loadDailySave, persistDailySave, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
-import { officialView, runSummary, twistLabel } from './daily/view.js';
+import { lapRows, officialView, runSummary, twistLabel } from './daily/view.js';
 import { createDailyApi } from './daily/api.js';
 import { loadPlayer } from './daily/identity.js';
 import { createSubmitter } from './daily/submit.js';
+import { dayId } from './daily/date.js';
 import { BOARD_LIMIT, submitLine } from './daily/boardView.js';
 import { parseAdminHash } from './daily/adminHash.js';
 import { adminApi, parseAdminLaunch } from './daily/adminSession.js';
@@ -132,7 +133,7 @@ let snapCam = false; // next camera update converges fully (instant switches / s
 let holdSim = false; // test hook: freeze the simulation (screenshots)
 let state = 'menu', finishedShown = false, goal = null, goalBefore = null;
 const dailySave = loadDailySave(store);
-let dailyRun = null; // the daily run being driven: { dayId, trackId, twist, eligible, sent: the official lap's submitter entry }
+let dailyRun = null; // the daily run being driven: { dayId, trackId, twist, lapStartedAt, counted: per completed lap, sent: the newest best lap's submitter entry, improved }
 const dailyApi = createDailyApi(), dailyPlayer = loadPlayer(store);
 const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onAnswer: (e) => officialRuns.answered(e) });
 const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persistDailySave(store, dailySave), api: dailyApi, submitter: dailySubmitter, playerId: dailyPlayer.id });
@@ -236,7 +237,7 @@ function startRace(o = {}) {
   sessionKind = test ? TEST_KIND : daily ? 'daily' : keepCareer ? 'career' : 'quick';
   testRun = test || null;
   showTestBanner(test ? TEST_NOTICE : '');
-  dailyRun = daily ? { ...daily, eligible: daily.dayId === dailyUi.today(), sent: null } : null; // only a run begun on its own day can be official
+  dailyRun = daily ? { ...daily, lapStartedAt: null, counted: [], sent: null, improved: false } : null; // each lap's start time decides whether it counts
   Object.assign(opts, rest);
   if (opts.mode !== 'race' && opts.mode !== 'tt') opts.mode = 'race';
   if (!isUnlocked(save, opts.cls)) opts.cls = 'gp';
@@ -403,8 +404,8 @@ function showDailyBackdrop() {
   theme.setWeather({ rain: 0, wetness: 0 }); setCarEnv(scene.environment);
 }
 function dailyGoalText() {
-  const official = dailyRun.eligible && !dailyRun.sent && !getOfficial(dailySave, dailyRun.dayId);
-  return `${official ? 'OFFICIAL LAP' : 'UNOFFICIAL'}  ·  ${twistLabel(dailyRun)}`;
+  const counts = lapCounts(dailyRun.dayId, dailyRun.lapStartedAt ?? Date.now());
+  return `${counts ? 'BEST LAP COUNTS' : 'UNOFFICIAL'}  ·  ${twistLabel(dailyRun)}`;
 }
 /** The result screen's leaderboard: the line on how the lap just sent did (or where you stand), then the board. */
 async function showDailyRank(run) {
@@ -423,18 +424,18 @@ async function showDailyRank(run) {
     show(submitLine(run.sent));
   } else {
     show('CHECKING THE LEADERBOARD…');
-    await dailySubmitter.settled(); // an official lap still on its way should be on the board
+    await dailySubmitter.settled(); // a best lap still on its way should be on the board
   }
   const result = await dailyApi.leaderboard(run.dayId, dailyPlayer.id, BOARD_LIMIT);
   officialRuns.board(run.dayId, result);
   if (ask !== rankAsk) return;
   dailyUi.drawResultBoard(run.dayId, result);
   if (run.sent?.official) return;
-  // not confirmed by the send itself: the official-only board is the truth
+  // not confirmed by the send itself: the board is the truth
   const me = result.ok ? result.data.me : null;
   if (!run.sent) show(me ? `YOUR ${officialView(dailySave, run.dayId, me).line.toUpperCase()}` : result.ok ? standing() : 'LEADERBOARD UNAVAILABLE');
   else if (me?.time_ms === run.sent.run.timeMs) show(`LEADERBOARD: YOU ARE #${me.rank}`);
-  if (state === 'results') drawDailyResult(); // the server may have disagreed about which run is official
+  if (state === 'results') drawDailyResult(); // the server may have disagreed about the day's best
 }
 /** Title, times, verdict and lap labels of a daily result. */
 function drawDailyResult() {
@@ -445,9 +446,9 @@ function drawDailyResult() {
   $('resGoal').textContent = daily.verdict; $('resGoal').className = daily.kind === 'official' ? 'ok' : 'no';
   $('resMsg').innerHTML = [`${esc(track.name.toUpperCase())}  ·  ${twistLabel(dailyRun)}  ·  ${dailyRun.dayId}`, esc(daily.extra), daily.streakLine].filter(Boolean).join('<br>');
   $('restable').innerHTML = laps.length
-    ? laps.map((t, i) => { const counts = daily.kind === 'official' && i === 0; return `<tr class="${counts ? 'me' : ''}"><td>LAP ${i + 1}</td><td>${formatTime(t)}</td><td>${counts ? 'OFFICIAL' : 'UNOFFICIAL'}</td></tr>`; }).join('')
+    ? lapRows(dailySave, dailyRun, laps).map((r) => `<tr class="${r.best ? 'me' : ''}"><td>LAP ${r.lap}</td><td>${r.time}</td><td>${r.label}</td></tr>`).join('')
     : '<tr><td>No completed laps</td></tr>';
-  $('again-btn').textContent = daily.kind === 'unused' ? 'RETRY' : 'REPLAY (UNOFFICIAL)';
+  $('again-btn').textContent = 'RETRY';
 }
 /** Race the map of `id` (today or a recent day) through the normal time-trial flow. */
 function startDaily(id) {
@@ -1398,7 +1399,7 @@ function handleEvents() {
     else if (e.type === 'poschange') posPopup(e.from, e.to);
     else if (e.type === 'rain') setMsg('RAIN STARTING - WET TIRES?', 5);
     else if (e.type === 'hit' && e.car.isPlayer) { shake = Math.max(shake, Math.min(1, 0.35 + e.power * 0.65)); audio.thump(); }
-    else if (e.type === 'startline') { resetSectors(); setMsg(race.solo ? 'FLYING LAP' : 'LAP 1', 1.5); }
+    else if (e.type === 'startline') { if (dailyRun) dailyRun.lapStartedAt = Date.now(); resetSectors(); setMsg(race.solo ? 'FLYING LAP' : 'LAP 1', 1.5); }
     else if (e.type === 'sector') {
       const b = secBox[e.sector];
       if (e.sector === 0) resetSectors();
@@ -1410,11 +1411,14 @@ function handleEvents() {
       const txt = `${formatTime(e.time)}${e.delta != null ? '  ' + formatDelta(e.delta) : ''}`;
       if (!race.solo && p.finished) { /* finish message below */ } else setMsg((e.isBest ? 'BEST LAP ' : 'LAP ') + txt, 3.5);
       audio.beep(990, 0.15);
+      // the daily goes by when a lap STARTED: this one's start, and now as the next one's
+      const startedAt = dailyRun?.lapStartedAt;
+      if (dailyRun) dailyRun.lapStartedAt = Date.now();
       let rec = false;
       if (!savesProgress(sessionKind)) {
         // admin test session: no records, ghosts or submissions
       } else if (sessionKind === 'daily') {
-        rec = recordDailyLap(dailySave, dailyRun.dayId, e, dailyUi.today()).newBest;
+        rec = recordDailyLap(dailySave, dailyRun.dayId, e, dayId(startedAt)).newBest;
         persistDailySave(store, dailySave);
       } else {
         rec = recordLap(save, opts.cls, e);
@@ -1423,9 +1427,15 @@ function handleEvents() {
       }
       if (rec) p.recordSet = true;
       if (e.ghost && rec) { writeGhost(store, ghosts, ghostTrackId(), race.cls.id, e.ghost); if (race.solo && sessionKind !== 'daily') ghost = e.ghost; }
-      if (sessionKind === 'daily' && dailyRun.eligible && !dailyRun.sent) { // only the day's first completed lap is ever sent
-        dailyRun.sent = officialRuns.claim(dailyRun, e.time, e.ghost);
-        if (dailyRun.sent) { setMsg(`OFFICIAL LAP ${formatTime(e.time)}`, 5); $('goal').textContent = dailyGoalText(); }
+      if (sessionKind === 'daily') { // only a lap that betters the day's best is sent
+        const hadBest = !!getOfficial(dailySave, dailyRun.dayId);
+        const entry = officialRuns.claim(dailyRun, e.time, e.ghost, startedAt);
+        dailyRun.counted.push(lapCounts(dailyRun.dayId, startedAt));
+        if (entry) {
+          dailyRun.sent = entry; dailyRun.improved ||= hadBest;
+          setMsg(`${hadBest ? 'NEW BEST' : 'BEST TODAY'} ${formatTime(e.time)}`, 5);
+        }
+        $('goal').textContent = dailyGoalText();
       }
     }
     else if (e.type === 'winner') {} // dispatched by the director when a rival takes the flag

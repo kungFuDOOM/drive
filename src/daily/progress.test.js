@@ -131,23 +131,23 @@ describe('daily screen and result text', () => {
 
   const sent = (timeMs, extra = {}) => ({ run: { dayId: '2026-11-27', timeMs }, status: 'sent', official: true, rank: 3, ...extra });
 
-  it('marks only the run that set the official lap as official', () => {
+  it('tells the run that set the day’s best from one that did not', () => {
     const s = defaultDailySave(), today = '2026-11-27';
     expect(runSummary(s, { dayId: today, sent: null }, [], today)).toMatchObject({ kind: 'unused' });
     finish(s, today, today, 90);
     s.official[today] = { timeMs: 90000, status: 'official', rank: 3 };
-    expect(runSummary(s, { dayId: today, sent: sent(90000) }, [90, 85], today)).toMatchObject({ kind: 'official', title: 'DAILY · OFFICIAL', best: '1:30.000', extra: expect.stringMatching(/UNOFFICIAL/) });
-    expect(runSummary(s, { dayId: today, sent: null }, [80], today)).toMatchObject({
-      kind: 'unofficial', best: '1:20.000', verdict: 'REPLAY — UNOFFICIAL, WON’T CHANGE THE LEADERBOARD', extra: 'OFFICIAL: 1:30.000 · #3',
+    expect(runSummary(s, { dayId: today, sent: sent(90000), counted: [true, true] }, [90, 95], today)).toMatchObject({ kind: 'official', title: 'DAILY · BEST LAP', best: '1:30.000' });
+    expect(runSummary(s, { dayId: today, sent: null, counted: [true] }, [99], today)).toMatchObject({
+      kind: 'slower', best: '1:39.000', extra: 'BEST TODAY: 1:30.000 · #3',
     });
   });
 
-  it('drops the official label when the server disagrees', () => {
+  it('drops the best-lap label when the server disagrees', () => {
     const s = defaultDailySave(), today = '2026-11-27';
-    s.official[today] = { timeMs: 90000, status: 'rejected', rank: 5 };
-    expect(runSummary(s, { dayId: today, sent: sent(90000, { official: false, rank: 5 }) }, [90], today).kind).toBe('unofficial');
-    s.official[today] = { timeMs: 88000, status: 'official', rank: 2 }; // the board shows another lap
-    expect(runSummary(s, { dayId: today, sent: sent(90000, { status: 'failed', official: null }) }, [90], today).kind).toBe('unofficial');
+    s.official[today] = { timeMs: 90000, status: 'rejected', rank: null };
+    expect(runSummary(s, { dayId: today, sent: sent(90000, { official: false, bestMs: null }) }, [90], today).kind).toBe('rejected');
+    s.official[today] = { timeMs: 88000, status: 'official', rank: 2 }; // the board shows a faster lap
+    expect(runSummary(s, { dayId: today, sent: sent(90000, { status: 'failed', official: null }) }, [90], today).kind).toBe('rejected');
   });
 
   it('labels a past day unofficial and says the streak is unchanged', () => {

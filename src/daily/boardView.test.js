@@ -14,7 +14,7 @@ describe('leaderboard text', () => {
   });
 
   it('covers not-on-the-board, empty, loading, offline and server errors', () => {
-    expect(leaderboardView(ok({ total: 0, top: [], me: null }))).toMatchObject({ state: 'ok', you: NOT_ON_BOARD, note: 'No official times yet — be the first!', mine: null });
+    expect(leaderboardView(ok({ total: 0, top: [], me: null }))).toMatchObject({ state: 'ok', you: NOT_ON_BOARD, note: 'No times yet — be the first!', mine: null });
     expect(leaderboardView(ok({ total: 3, top: [], me: null }), 'Official run already used').you).toBe('Official run already used');
     expect(leaderboardView(null).note).toBe('Loading…');
     expect(leaderboardView({ ok: false, offline: true }).note).toMatch(/Offline/);
@@ -42,11 +42,13 @@ describe('leaderboard text', () => {
     expect(shortBoard(leaderboardView(null), 5)).toEqual([]);
   });
 
-  it('words the result screen line, trusting the server’s official flag', () => {
-    expect(submitLine({ status: 'sending' })).toBe('SENDING YOUR OFFICIAL TIME…');
-    expect(submitLine({ status: 'sent', official: true, rank: 5 })).toBe('LEADERBOARD: YOU ARE #5');
-    expect(submitLine({ status: 'sent', official: false, rank: 2 })).toMatch(/ALREADY USED. IT IS #2/);
-    expect(submitLine({ status: 'sent', official: false, rank: null })).toMatch(/DID NOT COUNT/);
+  it('words the result screen line, trusting the server’s answer', () => {
+    const run = { timeMs: 90000 };
+    expect(submitLine({ status: 'sending' })).toBe('SENDING YOUR BEST LAP…');
+    expect(submitLine({ run, status: 'sent', official: true, rank: 5 })).toBe('LEADERBOARD: YOU ARE #5');
+    expect(submitLine({ run, status: 'sent', official: false, bestMs: 90000, rank: 5 })).toBe('LEADERBOARD: YOU ARE #5');
+    expect(submitLine({ run, status: 'sent', official: false, bestMs: 88000, rank: 2 })).toBe('YOUR FASTER 1:28.000 STILL COUNTS. YOU ARE #2');
+    expect(submitLine({ run, status: 'sent', official: false, bestMs: null, rank: null })).toMatch(/DID NOT COUNT/);
     expect(submitLine({ status: 'failed', offline: true })).toMatch(/^OFFLINE/);
   });
 });

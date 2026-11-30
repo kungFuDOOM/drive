@@ -12,7 +12,7 @@ const RESULT_ROWS = 5;
 
 /**
  * getSave(): the daily save. onPlay(dayId): start a run. onDayChange(todayId): the reset passed while the page was open.
- * api / player / officialRuns: the leaderboard client, this device's identity and the official-attempt keeper.
+ * api / player / officialRuns: the leaderboard client, this device's identity and the best-lap keeper.
  * `clock` is injectable for tests and screenshots.
  */
 export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, officialRuns, clock = () => Date.now() }) {
@@ -55,7 +55,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
     $('dailyEntryMeta').textContent = t.twistLabel;
     $('dailyEntryMeta').dataset.twist = t.twist;
     $('heroStatus').textContent = o.line;
-    $('heroStatusNote').textContent = o.used ? o.note : 'Your first completed lap counts.';
+    $('heroStatusNote').textContent = o.used ? o.note : 'Your best lap today counts.';
     $('dailyEntry').dataset.attempt = o.state;
     $('heroCta').textContent = o.used ? 'OPEN TODAY’S DAILY  ▸' : 'RACE TODAY  ▸';
     thumb('heroThumb', t.trackId);
@@ -70,7 +70,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
     $('dailyTwist').textContent = t.twistLabel;
     $('dailyTwist').dataset.twist = t.twist;
     $('dailyOfficial').dataset.attempt = o.state;
-    $('dailyStatus').textContent = o.used ? o.line : 'ONE OFFICIAL ATTEMPT TODAY';
+    $('dailyStatus').textContent = o.used ? o.line : 'BEST LAP OF THE DAY COUNTS';
     $('dailyStatusNote').textContent = o.note;
     $('dailyRace').textContent = o.button;
     $('streakNow').textContent = String(v.streak.current);
@@ -91,7 +91,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
   function offBoard(day) {
     const o = officialView(getSave(), day);
     if (o.used) return o.line;
-    return day === today() ? NOT_ON_BOARD : 'No official run of yours on this day';
+    return day === today() ? NOT_ON_BOARD : 'No time of yours on this day';
   }
 
   let boardAsk = 0;
@@ -117,7 +117,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
   async function refreshBoard() {
     const ask = ++boardAsk, day = today();
     if (day !== boardDay) { boardDay = null; lastBoard = null; drawBoard(null); }
-    await officialRuns.sync(day); // an official lap still on its way should be on the board we show
+    await officialRuns.sync(day); // a best lap still on its way should be on the board we show
     const result = await api.leaderboard(day, player.id, BOARD_LIMIT);
     if (ask !== boardAsk) return;
     officialRuns.board(day, result);
@@ -130,7 +130,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
   function drawName() {
     const name = player.name;
     $('dailyPlayerName').value = name;
-    $('dailyNameNote').textContent = name && publicName(name) !== name ? `That name isn't allowed. You will show as ${DEFAULT_NAME}.` : 'Sent with your official lap, so set it before you race.';
+    $('dailyNameNote').textContent = name && publicName(name) !== name ? `That name isn't allowed. You will show as ${DEFAULT_NAME}.` : 'Sent with your best lap, so set it before you race.';
   }
   $('dailyPlayerName').addEventListener('input', (e) => {
     const typed = e.target.value.replace(NAME_BAD_CHARS, '');
