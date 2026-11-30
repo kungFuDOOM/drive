@@ -49,7 +49,7 @@ export function createStage(g, { dayId, map, def, runs }) {
   theme.setWeather({ rain: 0, wetness: map.twist === 'rain' ? 1 : 0 });
   theme.setStartLights(0, false);
   theme.setPit(null);
-  const cars = createReplayCars(runs.map((r) => r.color));
+  const cars = createReplayCars(runs);
   scene.add(cars.group);
 
   const info = {

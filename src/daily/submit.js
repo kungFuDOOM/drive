@@ -5,7 +5,8 @@ import { publicName } from './identity.js';
 
 const MIN_MS = 10000, MAX_MS = 900000; // the server's limits
 
-export function createSubmitter({ api, player, onAnswer }) {
+/** livery(): the car being raced, as packLivery makes it (or null). */
+export function createSubmitter({ api, player, onAnswer, livery = () => null }) {
   let entry = null; // the newest send: { run, status: 'sending' | 'sent' | 'failed', official, rank, offline, retried, done }
   let chain = Promise.resolve(); // sends go one at a time, so an older lap never lands after a newer one
 
@@ -32,7 +33,8 @@ export function createSubmitter({ api, player, onAnswer }) {
       try {
         const timeMs = Math.round(time * 1000), path = encodePath(ghost);
         if (!path || !(timeMs >= MIN_MS && timeMs <= MAX_MS)) return null;
-        return this.resend({ dayId: map.dayId, trackId: map.trackId, twist: map.twist, playerId: player.id, name: publicName(player.name), timeMs, path, startedAt: new Date(startedAt).toISOString() });
+        const paint = livery();
+        return this.resend({ dayId: map.dayId, trackId: map.trackId, twist: map.twist, playerId: player.id, name: publicName(player.name), timeMs, path, startedAt: new Date(startedAt).toISOString(), ...(paint ? { livery: paint } : {}) });
       } catch { return null; } // never into the race loop
     },
     /** Send an already encoded run (one kept from earlier). */

@@ -8,7 +8,7 @@ const FUNCTIONS = ['submit_run', 'leaderboard', 'admin_replay', 'is_admin', 'req
 
 describe('database baseline', () => {
   it('comes first, and needs nothing from another app', () => {
-    expect(fs.readdirSync(dir).sort()).toEqual(['20261129000000_drive_baseline.sql', '20261129120000_drive_best_lap.sql']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['20261129000000_drive_baseline.sql', '20261129120000_drive_best_lap.sql', '20261130000000_drive_profiles.sql']);
     expect(sql).not.toMatch(/pokejam_/i);
     expect(sql).toContain('create table if not exists public.drive_admins');
     expect(sql).toContain('select 1 from public.drive_admins where user_id = auth.uid()');
@@ -39,5 +39,36 @@ describe('best-lap migration', () => {
     expect(next).toContain('if p_started_at >= v_cutoff or v_start >= v_cutoff then raise exception');
     expect(next).toContain('drop function if exists public.drive_submit_run(text, text, text, uuid, text, integer, text);');
     expect(next).toContain("security definer set search_path = '' as $$");
+  });
+});
+
+describe('profiles migration', () => {
+  const next = fs.readFileSync(new URL('20261130000000_drive_profiles.sql', dir), 'utf8');
+  const body = (name) => next.split(`function public.${name}(`)[1].split('end $$')[0];
+  it('claims a device id once: never replaced, never taken from another account', () => {
+    const claim = body('drive_claim_player');
+    expect(claim).toContain('me uuid := drive.require_player();');
+    expect(next).toContain('player_id uuid not null unique');
+    expect(claim).toContain('if exists (select 1 from drive.profiles where player_id = v_id) then v_id := gen_random_uuid(); end if;');
+    expect(claim.match(/insert into drive\.profiles/g)).toHaveLength(1);
+    expect(next).not.toMatch(/set[^;]*\bplayer_id =/);
+  });
+  it('keeps profiles private, and history to the caller', () => {
+    expect(next).toContain('revoke all on table drive.profiles from public, anon, authenticated;');
+    expect(next).not.toMatch(/grant (select|insert|update|all)\b/i);
+    expect(next.match(/create policy profiles_\w+ on drive\.profiles [^;]*user_id = auth\.uid\(\)/g)).toHaveLength(3);
+    expect(next).toContain('create or replace function public.drive_my_history(p_limit integer default 400)');
+    expect(body('drive_my_history')).toContain('where p.user_id = me');
+    const [, open] = next.match(/grant execute on function public\.(\w+)\([^;]*\sto anon,/);
+    expect(open).toBe('drive_submit_run');
+    expect(next.match(/\bto anon\b/g)).toHaveLength(1);
+  });
+  it('replaces the livery only with a faster lap, and keeps one row per player and day', () => {
+    const submit = body('drive_submit_run');
+    expect(submit).toContain('elsif not v_old.hidden and p_time_ms < v_old.time_ms then');
+    expect(submit).toMatch(/update drive\.daily_runs set [^;]*time_ms = p_time_ms, path = p_path, livery = v_livery/);
+    expect(submit.match(/insert into drive\.daily_runs/g)).toHaveLength(1);
+    expect(next).toContain('drop function if exists public.drive_submit_run(text, text, text, uuid, text, integer, text, timestamptz);');
+    for (const fn of ['drive_admin_replay', 'drive_admin_day_paths']) expect(body(fn)).toContain("'path', path, 'livery', livery)");
   });
 });

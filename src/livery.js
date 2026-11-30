@@ -83,6 +83,18 @@ export function sanitizeLivery(l) {
     number: sanitizeNumber(o.number, d.number),
   };
 }
+/**
+ * A livery as it is sent and stored: { pattern, c1, c2, c3?, number? } with integer colours, or null for junk.
+ * Unlike sanitizeLivery it invents nothing. Same rules as drive.clean_livery in the database.
+ */
+export function packLivery(l) {
+  const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  if (!l || typeof l !== 'object' || !PATTERN_IDS.includes(l.pattern) || !int(l.c1, 0, 0xffffff) || !int(l.c2, 0, 0xffffff)) return null;
+  const out = { pattern: l.pattern, c1: l.c1, c2: l.c2 };
+  if (int(l.c3, 0, 0xffffff)) out.c3 = l.c3;
+  if (int(l.number, NUMBER_MIN, NUMBER_MAX)) out.number = l.number;
+  return out;
+}
 /** Custom team: { name, tag, livery }. Invalid names fall back to the given default name. */
 export function sanitizeTeam(t, fallbackName = 'Privateer Racing') {
   const o = t && typeof t === 'object' ? t : {};

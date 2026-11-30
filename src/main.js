@@ -26,12 +26,15 @@ import { loadGhost as readGhost, saveGhost as writeGhost } from './ghostStore.js
 import { liveBoardHtml, resultsTableRows, championMessage } from './liveBoard.js';
 import { formatTime, formatDelta, currentLapTime, liveSector, sampleGhost } from './timing.js';
 import {
-  loadCareer, saveCareer, loadGarage, saveGarage, newCareer, newSeason, nextRound, backdropTrackId, standings, careerGrid,
+  loadCareer, saveCareer, loadGarage, saveGarage, GARAGE_KEY, newCareer, newSeason, nextRound, backdropTrackId, standings, careerGrid,
   applyRaceResult, buyUpgrade, nextUpgradeCost, UPGRADE_KEYS, UPGRADE_MAX, UPGRADE_LABEL, UPGRADE_BLURB,
   careerClass, speedwayPtsNeeded, speedwayOfferEligible, speedwayMissMessage, SPEEDWAY_OFFER_POINTS, SPEEDWAY_RECRUITER,
   acceptSpeedwayOffer, declineSpeedwayOffer,
 } from './career.js';
-import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue } from './livery.js';
+import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue, packLivery } from './livery.js';
+import { createAccount, playerRedirect, signInPending } from './account/account.js';
+import { createProfileUi } from './account/profileUi.js';
+import './account/profile.css';
 import { NAME_BLOCKED_MSG } from './profanity.js';
 import { circuitCard, drawThumb, formatLength } from './menuArt.js';
 import { focusMove, menuPadState, risingEdges } from './menuNav.js';
@@ -42,7 +45,7 @@ import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
 import { dailyTracks } from './tracks/daily/index.js';
 import { createOfficialRuns, getOfficial, lapCounts } from './daily/official.js';
 import { DAILY_RULES, applyTwist } from './daily/rules.js';
-import { loadDailySave, persistDailySave, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
+import { loadDailySave, persistDailySave, switchOfficial, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
 import { lapRows, officialView, runSummary, twistLabel } from './daily/view.js';
 import { createDailyApi } from './daily/api.js';
 import { loadPlayer } from './daily/identity.js';
@@ -135,8 +138,8 @@ let state = 'menu', finishedShown = false, goal = null, goalBefore = null;
 const dailySave = loadDailySave(store);
 let dailyRun = null; // the daily run being driven: { dayId, trackId, twist, lapStartedAt, counted: per completed lap, sent: the newest best lap's submitter entry, improved }
 const dailyApi = createDailyApi(), dailyPlayer = loadPlayer(store);
-const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onAnswer: (e) => officialRuns.answered(e) });
-const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persistDailySave(store, dailySave), api: dailyApi, submitter: dailySubmitter, playerId: dailyPlayer.id });
+const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onAnswer: (e) => officialRuns.answered(e), livery: () => carLivery() });
+const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persistDailySave(store, dailySave), api: dailyApi, submitter: dailySubmitter, playerId: () => dailyPlayer.id });
 let testRun = null; // the admin test session being driven: { trackId, weather }
 let rankAsk = 0; // which result screen is waiting for a leaderboard answer
 let sessionKind = 'quick', careerApplied = false, editorReturn = 'menu', editorState = null, paintChannel = 'c1';
@@ -189,7 +192,12 @@ function currentTeam() {
     pattern: liv.pattern, c1: liv.c1, c2: liv.c2, c3: liv.c3, number: idn.driver.number,
   }));
 }
-const SCREEN_IDS = ['menu', 'results', 'pause', 'daily', 'leaderboard', 'career', 'standings', 'upgrades', 'editor', 'recruit', 'replay'];
+/** The livery on the player's car right now, as it is stored with a daily lap and the profile. */
+function carLivery() {
+  const t = currentTeam();
+  return packLivery({ ...t.livery, c1: t.c1, c2: t.c2 });
+}
+const SCREEN_IDS = ['menu', 'results', 'pause', 'daily', 'leaderboard', 'career', 'standings', 'upgrades', 'editor', 'recruit', 'replay', 'profile'];
 function hideScreens() {
   for (const id of SCREEN_IDS) $(id)?.classList.add('hidden');
   replayUi?.close();
@@ -761,7 +769,7 @@ $('trackPrev').addEventListener('click', () => stepTrack(-1));
 $('trackNext').addEventListener('click', () => stepTrack(1));
 
 // ---------- front-end focus (keyboard + gamepad). Driving input is untouched. ----------
-const FRONT = new Set(['menu', 'daily', 'leaderboard', 'career', 'standings', 'recruit']);
+const FRONT = new Set(['menu', 'daily', 'leaderboard', 'career', 'standings', 'recruit', 'profile']);
 // Pause and results take the gamepad too (retry and finish without touching the screen). Value: the screen's element id.
 const PAD_MODALS = { paused: 'pause', results: 'results' };
 let menuNavUsed = false;
@@ -796,7 +804,7 @@ function setMenuFocus(el, ring) {
 function focusPrimary() {
   if (!FRONT.has(state) || helpOpen()) return;
   const items = navList();
-  const el = ['dailyEntry', 'dailyRace', 'lbBack', 'carRace', 'standBack', 'start-btn'].map((id) => $(id)).find((n) => n && items.includes(n)) || items[0];
+  const el = ['dailyEntry', 'dailyRace', 'lbBack', 'carRace', 'standBack', 'profileCar', 'start-btn'].map((id) => $(id)).find((n) => n && items.includes(n)) || items[0];
   setMenuFocus(el, false);
 }
 function moveMenuFocus(dir) {
@@ -822,7 +830,7 @@ function menuBack() {
   if (state === 'standings') { career ? showCareer() : showMenu(); return; }
   if (state === 'recruit') { /* must Accept or Decline */ return; }
   if (state === 'paused') { setPaused(false); return; }
-  if (state === 'career' || state === 'daily' || (state === 'menu' && $('menu').dataset.view === 'setup')) showMenu();
+  if (state === 'career' || state === 'daily' || state === 'profile' || (state === 'menu' && $('menu').dataset.view === 'setup')) showMenu();
 }
 function applyMenuEdge(edge) {
   if (edge === 'a') {
@@ -1044,6 +1052,8 @@ function commitEditor() {
   if (driverIssue === 'short') { $('edMsg').textContent = 'Driver name needs 3 to 18 characters'; return; }
   editorState = editEditor(editorState, { name, driver, number: $('edNumber').value });
   applyIdentity(editorState);
+  account.save({ livery: carLivery() });
+  if (editorReturn === 'profile') { showProfile(); return; }
   if (editorReturn === 'season') {
     career = newCareer({
       driverName: editorState.driver, number: editorState.number,
@@ -1057,7 +1067,47 @@ function commitEditor() {
   else showMenu('setup');
 }
 $('edSave').addEventListener('click', commitEditor);
-$('edBack').addEventListener('click', () => { if (editorReturn === 'career' && career) showCareer(); else showMenu('setup'); });
+$('edBack').addEventListener('click', () => { if (editorReturn === 'career' && career) showCareer(); else if (editorReturn === 'profile') showProfile(); else showMenu('setup'); });
+
+// ---------- profile and optional sign-in ----------
+/** The account's livery goes on the car; driver and team names stay as they are on this device. */
+function applyProfileLivery(livery) {
+  const idn = identity();
+  applyIdentity(createEditor({ driver: idn.driver.name, name: idn.team.name, tag: idn.team.tag, ...idn.team.livery, number: idn.driver.number, ...livery }));
+  if (state === 'menu') refreshMenu();
+}
+const account = createAccount({
+  player: dailyPlayer,
+  redirectTo: playerRedirect(location),
+  localLivery: () => (career || store?.getItem(GARAGE_KEY) ? carLivery() : null), // an untouched car is not a choice
+  onLivery: applyProfileLivery,
+  onIdentity: (previousId) => {
+    switchOfficial(dailySave, previousId, dailyPlayer.id);
+    persistDailySave(store, dailySave);
+    profileUi.clear();
+    dailyUi.refreshBoard();
+  },
+  onChange: () => {
+    if (document.activeElement !== $('dailyPlayerName')) dailyUi.drawName(); // the account may have brought a name
+    if (state === 'profile') profileUi.render();
+  },
+});
+function saveProfileName() {
+  dailyUi.drawName();
+  account.save({ name: dailyPlayer.name });
+}
+const profileUi = createProfileUi({
+  $, account, player: dailyPlayer, getSave: () => dailySave, getTeam: currentTeam, today: () => dailyUi.today(),
+  onName: saveProfileName, onCar: () => showEditor('profile'),
+});
+function showProfile() {
+  showOnly('profile');
+  focusPrimary();
+  profileUi.refresh();
+}
+$('dailyPlayerName').addEventListener('change', () => account.save({ name: dailyPlayer.name }));
+$('profileEntry').addEventListener('click', showProfile);
+$('profileBack').addEventListener('click', () => showMenu());
 $('carLaps').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || !career) return;
   career.laps = +b.dataset.v; saveCareer(store, career); showCareer();
@@ -1681,7 +1731,7 @@ function frame(now) {
     audio.engine(0, 1, 0, false);
   }
   if (state !== 'racing') fxSpeed *= 0.8;
-  if (state === 'menu' || state === 'daily' || state === 'leaderboard' || state === 'career' || state === 'standings') {
+  if (state === 'menu' || state === 'daily' || state === 'leaderboard' || state === 'career' || state === 'standings' || state === 'profile') {
     // idle orbit over whichever circuit this screen is showing
     const t = now / 1000 * 0.08, c = track.at(((t * 300) % track.length));
     camera.position.set(c.x + 40, c.y + 30, c.z + 40); camera.lookAt(c.x, c.y, c.z);
@@ -1713,6 +1763,14 @@ focusPrimary();
 dailyUi.refreshBoard();
 followHash();
 followAdminLaunch();
+{ // a return from signing in lands on the home screen: show the profile it just signed in to
+  const back = /[?&]code=/.test(location.search);
+  const returnError = new URLSearchParams(location.search).get('error_description') || new URLSearchParams(location.hash.slice(1)).get('error_description') || '';
+  account.init({ pending: signInPending(store, location), returnError }).then(() => {
+    if ((back || returnError) && state === 'menu') showProfile();
+    else if (state === 'profile') profileUi.refresh();
+  });
+}
 
 // ---------- test/automation hook ----------
 const q = new URLSearchParams(location.search);

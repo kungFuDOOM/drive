@@ -255,6 +255,7 @@
         <nav class="home-modes" aria-label="Other modes">
           <button type="button" class="homecard nav" data-open="race"><b>RACE</b><small>10-CAR RACE</small></button>
           <button type="button" class="homecard nav" data-open="career"><b>CAREER</b><small>FULL SEASON</small></button>
+          <button type="button" class="homecard nav" id="profileEntry"><b>PROFILE</b><small>CAR &amp; STATS</small></button>
         </nav>
       </div>
       <div class="stage">
@@ -434,6 +435,50 @@
         <ol id="lbMine" class="board-list"></ol>
       </section>
       <div class="actions"><button type="button" class="btn nav" id="lbBack">BACK</button><button type="button" class="btn nav" id="lbRefresh">REFRESH</button></div>
+    </div>
+  </div>
+
+  <div id="profile" class="screen sub front hidden">
+    <div class="shell hub profile-hub">
+      <header class="brandbar">
+        <div class="logo mini" aria-hidden="true"><span class="logo-mark">DRIVE<span class="logo-gp">GP</span></span></div>
+        <h2 class="hub-title">PROFILE</h2>
+        <button type="button" class="iconbtn nav" data-help aria-label="Controls">?</button>
+      </header>
+      <div class="profile-body">
+        <section class="plate profile-side" aria-label="Your driver">
+          <label class="daily-name"><span>YOUR NAME</span><input id="profileName" maxlength="16" placeholder="Driver" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done" /></label>
+          <p class="daily-note" id="profileNameNote"></p>
+          <div class="profile-car"><i class="chip" id="profileChip1"></i><i class="chip" id="profileChip2"></i><i class="chip" id="profileChip3"></i><span id="profileCarText"></span></div>
+          <button type="button" class="btn big nav" id="profileCar">CUSTOMIZE CAR</button>
+          <p class="daily-note" id="profileWho" role="status"></p>
+          <button type="button" class="btn nav hidden" id="profileDiscord">SIGN IN WITH DISCORD</button>
+          <button type="button" class="btn nav hidden" id="profileX">SIGN IN WITH X</button>
+          <form class="profile-email hidden" id="profileEmailForm" novalidate>
+            <label class="daily-name"><span>EMAIL</span><input id="profileEmail" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="send" /></label>
+            <button type="submit" class="btn nav" id="profileSend">SEND SIGN-IN LINK</button>
+          </form>
+          <div class="profile-email hidden" id="profileSent">
+            <p class="daily-note" id="profileSentText" role="status"></p>
+            <button type="button" class="btn nav" id="profileResend">USE ANOTHER EMAIL</button>
+          </div>
+          <p class="daily-note hidden" id="profileHint">Optional. Keeps your daily history and car on any device.</p>
+          <button type="button" class="btn nav hidden" id="profileSignOut">SIGN OUT</button>
+          <p class="daily-note" id="profileMsg" role="alert"></p>
+          <p class="daily-note profile-legal"><a class="nav" href="/terms.html">Terms</a> · <a class="nav" href="/privacy.html">Privacy</a></p>
+        </section>
+        <section class="plate profile-laps" aria-label="Your daily laps">
+          <div class="daily-streaks">
+            <div><b id="profileToday">—</b><small>TODAY’S BEST</small></div>
+            <div><b id="profileStreak">0</b><small>CURRENT STREAK</small></div>
+            <div><b id="profileLongest">0</b><small>LONGEST STREAK</small></div>
+          </div>
+          <h3>DAILY BESTS</h3>
+          <p class="daily-note" id="profileSource"></p>
+          <ol id="profileHistory"></ol>
+        </section>
+      </div>
+      <div class="actions"><button type="button" class="btn nav" id="profileBack">BACK</button></div>
     </div>
   </div>
 

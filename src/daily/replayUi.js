@@ -60,7 +60,7 @@ export function createReplayUi({ $, api, storage, scene, camera, loadMap, onExit
     clock = createClock(built.duration);
     track = loadMap(dailyMap(dayId));
     bounds = boundsOf(track);
-    cars = createReplayCars(runs.map((r) => r.color));
+    cars = createReplayCars(runs);
     scene.add(cars.group);
     follow = -1; snap = true; hints = runs.map(() => 0);
     $('replay').dataset.view = 'play';

@@ -1,4 +1,5 @@
-// Who this device is on the leaderboard: a random id and a display name. No accounts. Storage is injected.
+// Who this device is on the leaderboard: a random id and a display name. No account is needed. A signed-in player
+// uses the id their account claimed; the id and name from before are kept for signing out. Storage is injected.
 import { isProfane } from '../profanity.js';
 
 export const PLAYER_KEY = 'drive-daily-player-v1';
@@ -24,17 +25,32 @@ export function randomId(crypto = globalThis.crypto) {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** { id, name, setName(s) }. The id is made once and kept; without storage it lasts for the visit. */
+/** { id, name, setName(s), useAccount(id, name), useGuest() }. The id is made once and kept; without storage it lasts for the visit. */
 export function loadPlayer(storage, makeId = randomId) {
   let saved = null;
   try { saved = JSON.parse(storage?.getItem(PLAYER_KEY)); } catch { /* unreadable: start over */ }
+  let guest = UUID.test(saved?.guest?.id) ? { id: saved.guest.id, name: cleanName(saved.guest.name) } : null;
   const player = {
     id: UUID.test(saved?.id) ? saved.id : makeId(),
     name: cleanName(saved?.name),
     setName(s) { player.name = cleanName(s); persist(); return player.name; },
+    /** The account's claimed id (from the server). An empty account name keeps this device's. */
+    useAccount(id, name) {
+      if (!UUID.test(id)) return;
+      guest ||= { id: player.id, name: player.name };
+      player.id = id;
+      player.name = cleanName(name) || player.name;
+      persist();
+    },
+    /** Signed out: back to who this device was. If that is the claimed id itself, nothing changes. */
+    useGuest() {
+      if (guest && guest.id !== player.id) { player.id = guest.id; player.name = guest.name; }
+      guest = null;
+      persist();
+    },
   };
   function persist() {
-    try { storage?.setItem(PLAYER_KEY, JSON.stringify({ id: player.id, name: player.name })); } catch { /* storage unavailable */ }
+    try { storage?.setItem(PLAYER_KEY, JSON.stringify({ id: player.id, name: player.name, ...(guest ? { guest } : {}) })); } catch { /* storage unavailable */ }
   }
   persist();
   return player;
