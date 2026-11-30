@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { adminGate, sendLink } from './auth.js';
+import { adminGate, clearPending, readPending, savePending, sendLink, verifyCode } from './auth.js';
 import { allTrackIds, scheduleAhead, trackList } from './trackList.js';
 import { runsHtml, tracksHtml } from './view.js';
 import { ADMIN_AUTH_KEY, adminApi, parseAdminLaunch, readAdminToken, replayHref, testHref } from '../daily/adminSession.js';
@@ -33,6 +33,33 @@ describe('admin gate', () => {
     const sb = client(null);
     await sendLink(sb, user.email, 'https://example.com/admin.html');
     expect(sb.auth.signInWithOtp.mock.calls[0][0].options).toEqual({ shouldCreateUser: false, emailRedirectTo: 'https://example.com/admin.html' });
+  });
+});
+
+describe('admin email code', () => {
+  it('verifies the typed code as an email OTP, ignoring pasted spaces', async () => {
+    const sb = { auth: { verifyOtp: vi.fn(async () => ({ error: null })) } };
+    await verifyCode(sb, 'someone@example.com', ' 012 345 ');
+    expect(sb.auth.verifyOtp).toHaveBeenCalledWith({ email: 'someone@example.com', token: '012345', type: 'email' });
+  });
+  it('keeps the code step across a reload for an hour, until cleared', () => {
+    const saved = new Map();
+    const store = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
+    savePending(store, 'someone@example.com', 0);
+    expect(readPending(store, 59 * 60_000)).toBe('someone@example.com');
+    expect(readPending(store, 60 * 60_000)).toBe('');
+    clearPending(store);
+    expect(readPending(store, 0)).toBe('');
+    expect(readPending(undefined)).toBe('');
+  });
+});
+
+describe('admin home-screen app', () => {
+  it('links a standalone manifest that starts on the admin page, with icons that exist', () => {
+    expect(file('../../admin.html')).toContain('<link rel="manifest" href="/admin.webmanifest">');
+    const manifest = JSON.parse(file('../../public/admin.webmanifest'));
+    expect(manifest).toMatchObject({ start_url: '/admin.html', display: 'standalone' });
+    for (const { src } of manifest.icons) expect(fs.existsSync(new URL(`../../public${src}`, import.meta.url))).toBe(true);
   });
 });
 
