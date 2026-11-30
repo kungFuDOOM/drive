@@ -14,6 +14,17 @@ const NO_PROVIDERS = Object.freeze({ discord: false, x: false, email: false });
 const OAUTH = { discord: 'Discord', x: 'X' }; // 'x' is Supabase's OAuth 2.0 provider; the legacy 'twitter' one is never used
 
 /**
+ * The settings reply has no `x` entry (its `twitter` is the legacy provider), so ask sign-in itself: without following
+ * it, the authorize address redirects when X is on and answers 400 when it is off.
+ */
+async function xRedirects(send, url) {
+  try {
+    const res = await send(`${url}/auth/v1/authorize?provider=x`, { redirect: 'manual', credentials: 'omit' });
+    return res.type === 'opaqueredirect'; // all a browser shows of a redirect it was told not to follow
+  } catch { return false; }
+}
+
+/**
  * Which sign-in methods are switched on for the project? Anything but a clear yes is no. No timeout: a slow reply only
  * keeps them hidden, and a wall-clock one can drop a good reply while the first load blocks the page (see api.js).
  */
@@ -21,7 +32,8 @@ export async function authProviders({ fetch: send = (...a) => globalThis.fetch(.
   try {
     const res = await send(`${url}/auth/v1/settings`, { headers: { apikey: key } });
     const on = res.ok ? (await res.json())?.external : null;
-    return { discord: on?.discord === true, x: on?.x === true, email: on?.email === true };
+    const x = typeof on?.x === 'boolean' ? on.x : !!on && await xRedirects(send, url);
+    return { discord: on?.discord === true, x, email: on?.email === true };
   } catch { return NO_PROVIDERS; }
 }
 

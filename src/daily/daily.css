@@ -188,7 +188,9 @@
   /* portrait: today's card keeps its height, the whole hub scrolls */
   .daily-body, .hub > .daily-body { display: flex; flex-direction: column; flex: 0 0 auto; }
   .daily-today, .daily-board, .daily-past { overflow: visible; }
-  #daily .daily-hub .actions { margin-top: 0; }
+  /* BACK stays on screen: in the scrolling flow it sits below all 14 past days. dvh keeps it above Safari's bottom bar. */
+  #daily.front.screen { height: 100vh; height: 100dvh; bottom: auto; }
+  #daily .daily-hub .actions { margin-top: 0; position: sticky; bottom: 0; z-index: 5; /* over the .front buttons (3) that scroll under it */ }
   .hero-card { max-height: 640px; }
   /* portrait: LEADERBOARD sits under RACE TODAY, inside the card */
   .hero > .hero-cta { margin-right: 0; margin-bottom: calc(var(--lb-h) + 6px); }

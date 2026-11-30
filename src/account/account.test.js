@@ -182,6 +182,19 @@ describe('email link and X', () => {
     expect(sb.auth.signInWithOtp).not.toHaveBeenCalled();
   });
 
+  it('asks the authorize address about X when the settings leave it out', async () => {
+    const read = async (external, authorize) => {
+      const send = vi.fn(async (url) => (url.endsWith('/settings') ? { ok: true, json: async () => ({ external }) } : authorize()));
+      return [(await authProviders({ fetch: send, url: 'https://p.test' })).x, send.mock.calls.slice(1)];
+    };
+    const probe = [['https://p.test/auth/v1/authorize?provider=x', { redirect: 'manual', credentials: 'omit' }]];
+    expect(await read({ twitter: false }, () => ({ type: 'opaqueredirect', status: 0 }))).toEqual([true, probe]);
+    expect(await read({ twitter: false }, () => ({ type: 'cors', status: 400 }))).toEqual([false, probe]);
+    expect(await read({ twitter: false }, () => { throw new TypeError('offline'); })).toEqual([false, probe]);
+    expect(await read({ x: false }, () => ({ type: 'opaqueredirect' }))).toEqual([false, []]); // a stated answer wins
+    expect(await read(undefined, () => ({ type: 'opaqueredirect' }))).toEqual([false, []]);
+  });
+
   it('signs in with the x provider', async () => {
     const { shown, $, sb } = await screen({ x: true });
     expect(shown('profileX')).toBe(true);

@@ -32,8 +32,9 @@ function cost(scene) {
 // Volumetric crowns (lobed cores, single quads drawn two-sided) plus a slimmer far shell and 200 m tree sectors.
 // Citadel Low's uncullable sum is below the previous lock. Medium/High draw counts follow the finer sectors and one
 // far-scenery mesh per tree variant. Low draw counts are unchanged because those meshes stay hidden.
+// Citadel re-baselined for the single-S Squeeze: scenery is placed around the road, so the moved walls changed it.
 const BEFORE = {
-  citadel: { 0: { tris: 1386513, shadow: 80 }, 1: { tris: 1077177, shadow: 522 }, 2: { tris: 1402113, shadow: 522 } },
+  citadel: { 0: { tris: 1371060, shadow: 80 }, 1: { tris: 1069345, shadow: 461 }, 2: { tris: 1386660, shadow: 461 } },
   highpine: { 0: { tris: 1121958, shadow: 74 }, 1: { tris: 879980, shadow: 458 }, 2: { tris: 1126158, shadow: 458 } },
   dripwood: { 0: { tris: 1279688, shadow: 74 }, 1: { tris: 1002084, shadow: 440 }, 2: { tris: 1295288, shadow: 440 } },
   desert: { 0: { tris: 578334, shadow: 91 }, 1: { tris: 510730, shadow: 156 }, 2: { tris: 583734, shadow: 156 } },
