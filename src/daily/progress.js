@@ -6,18 +6,30 @@ import { ghostStorageKey } from '../ghostStore.js';
 export const DAILY_SAVE_KEY = 'drive-daily-v1';
 
 export function defaultDailySave() {
-  return { v: 1, bests: {}, official: {}, streak: { current: 0, longest: 0, lastDay: null } };
+  return { v: 1, bests: {}, official: {}, officialBy: {}, streak: { current: 0, longest: 0, lastDay: null } };
 }
 export function loadDailySave(storage) {
   const d = defaultDailySave();
   try {
     const o = JSON.parse(storage?.getItem(DAILY_SAVE_KEY));
     if (!o || typeof o !== 'object') return d;
-    return { ...d, bests: { ...(o.bests || {}) }, official: { ...(o.official || {}) }, streak: { ...d.streak, ...(o.streak || {}) } };
+    return { ...d, bests: { ...(o.bests || {}) }, official: { ...(o.official || {}) }, officialBy: { ...(o.officialBy || {}) }, streak: { ...d.streak, ...(o.streak || {}) } };
   } catch { return d; }
 }
 export function persistDailySave(storage, save) {
   try { storage?.setItem(DAILY_SAVE_KEY, JSON.stringify(save)); return true; } catch { return false; }
+}
+
+/**
+ * The player id changed (sign-in or sign-out). `official` says what the server holds for ONE id, so it is set aside
+ * under the old id and the new id's is brought back. Bests and the streak belong to the device and stay.
+ */
+export function switchOfficial(save, fromId, toId) {
+  if (fromId === toId) return;
+  const by = (save.officialBy ||= {});
+  by[fromId] = save.official;
+  save.official = by[toId] || {};
+  delete by[toId];
 }
 
 /** { time, sectors } for a day, or null. */

@@ -1,0 +1,31 @@
+/* Profile screen: driver and car beside the daily laps. Uses the hub, plate and daily-note styles. */
+#profile .shell { width: min(960px, 100%); }
+#profile .logo.mini { align-self: center; margin-right: 8px; }
+.profile-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px; }
+.profile-side, .profile-laps { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #8aa4be transparent; }
+.profile-side > *, .profile-laps > * { flex: 0 0 auto; }
+.profile-car { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #f4f7fb; }
+.profile-car span { margin-left: 4px; }
+.profile-laps .daily-streaks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.profile-laps h3 { margin: 0; color: var(--gold); font-size: 12px; font-weight: 650; letter-spacing: .08em; }
+#profileHistory { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: #f4f7fb; }
+#profileHistory li { display: grid; grid-template-columns: 7.8em minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 4px 8px; background: #121c2a; border: 2px solid #6e88a4; }
+#profileHistory li.p-none { display: block; color: var(--muted); }
+.p-date { color: #cfe6ff; white-space: nowrap; }
+.p-track { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-pb { color: #8dff9e; font-size: 9px; letter-spacing: .08em; }
+.p-time { color: var(--gold); font-variant-numeric: tabular-nums; }
+#profileMsg { color: #ff9f7a; }
+#profile .profile-hub, #profile .profile-body, #profile .profile-body * { touch-action: pan-y; }
+#profile button, #profile input { touch-action: manipulation; }
+@media (max-aspect-ratio: 1/1) {
+  /* portrait: the whole hub scrolls */
+  #profile .shell { overflow-y: auto; }
+  .profile-body { display: flex; flex-direction: column; flex: 0 0 auto; }
+  .profile-side, .profile-laps { overflow: visible; }
+  #profile .actions { margin-top: 0; }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) {
+  #profile .brandbar { min-height: 44px; }
+  .profile-side, .profile-laps { gap: 4px; padding: 4px; }
+}

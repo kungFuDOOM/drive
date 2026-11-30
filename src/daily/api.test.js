@@ -14,7 +14,7 @@ describe('daily api', () => {
     expect(url).toBe(`${API_BASE}/rpc/drive_submit_run`);
     expect(init.method).toBe('POST');
     expect(init.headers).toEqual({ apikey: API_KEY, 'Content-Type': 'application/json' });
-    expect(JSON.parse(init.body)).toEqual({ p_day_id: '2026-11-27', p_track_id: 'citadel', p_twist: 'dry', p_player_id: 'p', p_name: 'Ada', p_time_ms: 80000, p_path: 'p1:x', p_started_at: null });
+    expect(JSON.parse(init.body)).toEqual({ p_day_id: '2026-11-27', p_track_id: 'citadel', p_twist: 'dry', p_player_id: 'p', p_name: 'Ada', p_time_ms: 80000, p_path: 'p1:x', p_started_at: null, p_livery: null });
 
     send.mockResolvedValue(reply({ total: 0, top: [], me: null }));
     await api.leaderboard('2026-11-27', 'p');

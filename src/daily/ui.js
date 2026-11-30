@@ -145,5 +145,5 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
   $('dailyRace').addEventListener('click', () => onPlay(today()));
   $('dailyPast').addEventListener('click', (e) => { const b = e.target.closest('button[data-day]'); if (b) onPlay(b.dataset.day); });
   setInterval(tick, 250);
-  return { render, today, refreshBoard, drawResultBoard };
+  return { render, today, refreshBoard, drawResultBoard, drawName };
 }

@@ -38,6 +38,7 @@ export function applyAnswer(save, entry) {
 
 /** persist(): write the save to storage. */
 export function createOfficialRuns({ save, persist, api, submitter, playerId }) {
+  const who = () => (typeof playerId === 'function' ? playerId() : playerId); // signing in or out can change it
   let syncing = null;
   return {
     /**
@@ -67,7 +68,7 @@ export function createOfficialRuns({ save, persist, api, submitter, playerId }) 
       syncing ||= (async () => {
         await submitter.settled();
         if (getOfficial(save, todayId)?.status !== 'pending') return;
-        const board = await api.leaderboard(todayId, playerId, 1);
+        const board = await api.leaderboard(todayId, who(), 1);
         if (!board.ok) return;
         this.board(todayId, board);
         const rec = getOfficial(save, todayId);
