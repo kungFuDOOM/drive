@@ -1763,7 +1763,7 @@ focusPrimary();
 dailyUi.refreshBoard();
 followHash();
 followAdminLaunch();
-{ // a return from Discord lands on the home screen: show the profile it just signed in to
+{ // a return from signing in lands on the home screen: show the profile it just signed in to
   const back = /[?&]code=/.test(location.search);
   const returnError = new URLSearchParams(location.search).get('error_description') || new URLSearchParams(location.hash.slice(1)).get('error_description') || '';
   account.init({ pending: signInPending(store, location), returnError }).then(() => {

@@ -453,6 +453,15 @@
           <button type="button" class="btn big nav" id="profileCar">CUSTOMIZE CAR</button>
           <p class="daily-note" id="profileWho" role="status"></p>
           <button type="button" class="btn nav hidden" id="profileDiscord">SIGN IN WITH DISCORD</button>
+          <button type="button" class="btn nav hidden" id="profileX">SIGN IN WITH X</button>
+          <form class="profile-email hidden" id="profileEmailForm" novalidate>
+            <label class="daily-name"><span>EMAIL</span><input id="profileEmail" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="send" /></label>
+            <button type="submit" class="btn nav" id="profileSend">SEND SIGN-IN LINK</button>
+          </form>
+          <div class="profile-email hidden" id="profileSent">
+            <p class="daily-note" id="profileSentText" role="status"></p>
+            <button type="button" class="btn nav" id="profileResend">USE ANOTHER EMAIL</button>
+          </div>
           <p class="daily-note hidden" id="profileHint">Optional. Keeps your daily history and car on any device.</p>
           <button type="button" class="btn nav hidden" id="profileSignOut">SIGN OUT</button>
           <p class="daily-note" id="profileMsg" role="alert"></p>

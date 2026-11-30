@@ -9,12 +9,17 @@ export function createProfileUi({ $, account, player, getSave, getTeam, today, o
   let history = null, ask = 0;
 
   function render() {
-    const { discord, user, ready, error } = account.state;
+    const { discord, x, email, sentTo, sending, user, ready, error } = account.state;
     $('profileWho').textContent = user ? `Signed in${user.email ? ` as ${user.email}` : ''}` : 'Playing as a guest. Saved on this device.';
     $('profileMsg').textContent = error;
     $('profileDiscord').classList.toggle('hidden', !discord || !!user);
+    $('profileX').classList.toggle('hidden', !x || !!user);
+    $('profileEmailForm').classList.toggle('hidden', !email || !!sentTo || !!user);
+    $('profileSend').disabled = sending;
+    $('profileSent').classList.toggle('hidden', !sentTo || !!user);
+    $('profileSentText').textContent = sentTo ? `Check your email. We sent a sign-in link to ${sentTo}. Open it in this browser.` : '';
     $('profileSignOut').classList.toggle('hidden', !user);
-    $('profileHint').classList.toggle('hidden', !discord || !!user);
+    $('profileHint').classList.toggle('hidden', !(discord || x || email) || !!user);
 
     if (document.activeElement !== $('profileName')) $('profileName').value = player.name;
     $('profileNameNote').textContent = player.name && publicName(player.name) !== player.name
@@ -54,7 +59,11 @@ export function createProfileUi({ $, account, player, getSave, getTeam, today, o
   $('profileName').addEventListener('change', () => { onName(); render(); });
   $('profileName').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); });
   $('profileCar').addEventListener('click', onCar);
-  $('profileDiscord').addEventListener('click', () => account.signIn());
+  $('profileDiscord').addEventListener('click', () => account.signIn('discord'));
+  $('profileX').addEventListener('click', () => account.signIn('x'));
+  $('profileEmailForm').addEventListener('submit', (e) => { e.preventDefault(); account.sendLink($('profileEmail').value); });
+  $('profileEmail').addEventListener('keydown', (e) => { if (e.key === 'Escape') e.target.blur(); });
+  $('profileResend').addEventListener('click', () => account.changeEmail());
   $('profileSignOut').addEventListener('click', async () => { await account.signOut(); history = null; render(); });
   return { render, refresh, clear() { history = null; ask++; } };
 }

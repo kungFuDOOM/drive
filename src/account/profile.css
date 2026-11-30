@@ -15,6 +15,9 @@
 .p-track { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .p-pb { color: #8dff9e; font-size: 9px; letter-spacing: .08em; }
 .p-time { color: var(--gold); font-variant-numeric: tabular-nums; }
+.profile-email { display: flex; flex-direction: column; gap: 6px; }
+.profile-email.hidden { display: none; }
+#profileSentText { color: #8dff9e; overflow-wrap: anywhere; }
 #profileMsg { color: #ff9f7a; }
 #profile .profile-hub, #profile .profile-body, #profile .profile-body * { touch-action: pan-y; }
 #profile button, #profile input { touch-action: manipulation; }

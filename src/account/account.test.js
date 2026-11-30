@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { PLAYER_AUTH_KEY, createAccount, discordEnabled, playerRedirect } from './account.js';
+import { PLAYER_AUTH_KEY, authProviders, createAccount, playerRedirect } from './account.js';
 import { createProfileUi } from './profileUi.js';
 import { profileView } from './profileView.js';
 import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
@@ -25,7 +25,7 @@ describe('claiming the device id', () => {
     const storage = memory(), player = loadPlayer(storage, () => DEVICE);
     const sb = client({ player_id: CLAIMED, name: 'Ada', livery: paint });
     const onIdentity = vi.fn(), onLivery = vi.fn();
-    const account = createAccount({ player, makeClient: () => sb, checkDiscord: async () => true, localLivery: () => null, onIdentity, onLivery });
+    const account = createAccount({ player, makeClient: () => sb, checkProviders: async () => ({ discord: true }), localLivery: () => null, onIdentity, onLivery });
     await account.init({ pending: true });
     expect(sb.rpc).toHaveBeenCalledWith('drive_claim_player', { p_player_id: DEVICE, p_name: null, p_livery: null });
     expect(player).toMatchObject({ id: CLAIMED, name: 'Ada' });
@@ -41,7 +41,7 @@ describe('claiming the device id', () => {
   it('stays on the device id signed out, anonymous, or when the claim fails', async () => {
     for (const sb of [client(null, null), client(null, { is_anonymous: true }), { ...client(), rpc: async () => ({ data: null, error: { message: 'no function' } }) }]) {
       const player = loadPlayer(memory(), () => DEVICE);
-      const account = createAccount({ player, makeClient: () => sb, checkDiscord: async () => true });
+      const account = createAccount({ player, makeClient: () => sb, checkProviders: async () => ({ discord: true }) });
       await account.init({ pending: true });
       await account.save({ name: 'x' });
       expect(player.id).toBe(DEVICE);
@@ -66,35 +66,36 @@ describe('claiming the device id', () => {
   });
 });
 
+const profileScreen = (options) => {
+  const els = new Map();
+  const $ = (id) => {
+    if (!els.has(id)) {
+      const hidden = new Set(['hidden']);
+      const on = {};
+      els.set(id, { style: {}, on, addEventListener: (type, fn) => { on[type] = fn; }, classList: { toggle: (c, on) => (on ? hidden.add(c) : hidden.delete(c)), contains: (c) => hidden.has(c) } });
+    }
+    return els.get(id);
+  };
+  globalThis.document ??= { activeElement: null };
+  const player = loadPlayer(memory(), () => DEVICE);
+  const account = createAccount({ player, ...options });
+  const ui = createProfileUi({ $, account, player, getSave: defaultDailySave, getTeam: () => ({ c1: 0, c2: 0, livery: paint }), today: () => '2026-11-27' });
+  return { account, $, shown: (id = 'profileDiscord') => { ui.render(); return !$(id).classList.contains('hidden'); } };
+};
+
 describe('Discord button', () => {
-  const settings = (body, ok = true) => discordEnabled({ fetch: async () => ({ ok, json: async () => body }) });
+  const settings = async (body, ok = true) => (await authProviders({ fetch: async () => ({ ok, json: async () => body }) })).discord;
   it('is offered only when the project says Discord is on', async () => {
     expect(await settings({ external: { discord: true } })).toBe(true);
     for (const body of [{ external: { discord: false } }, { external: { github: true } }, { external: {} }, {}]) expect(await settings(body)).toBe(false);
     expect(await settings({ external: { discord: true } }, false)).toBe(false);
-    expect(await discordEnabled({ fetch: async () => { throw new TypeError('offline'); } })).toBe(false);
+    expect(await authProviders({ fetch: async () => { throw new TypeError('offline'); } })).toEqual({ discord: false, x: false, email: false });
   });
-
-  const profileScreen = (options) => {
-    const els = new Map();
-    const $ = (id) => {
-      if (!els.has(id)) {
-        const hidden = new Set(['hidden']);
-        els.set(id, { style: {}, addEventListener() {}, classList: { toggle: (c, on) => (on ? hidden.add(c) : hidden.delete(c)), contains: (c) => hidden.has(c) } });
-      }
-      return els.get(id);
-    };
-    globalThis.document ??= { activeElement: null };
-    const player = loadPlayer(memory(), () => DEVICE);
-    const account = createAccount({ player, ...options });
-    const ui = createProfileUi({ $, account, player, getSave: defaultDailySave, getTeam: () => ({ c1: 0, c2: 0, livery: paint }), today: () => '2026-11-27' });
-    return { account, shown: () => { ui.render(); return !$('profileDiscord').classList.contains('hidden'); } };
-  };
 
   it('is hidden when the provider is off, and no sign-in is started', async () => {
     let on = false;
     const sb = client(null, null);
-    const { account, shown } = profileScreen({ makeClient: () => sb, checkDiscord: async () => on });
+    const { account, shown } = profileScreen({ makeClient: () => sb, checkProviders: async () => ({ discord: on }) });
     await account.init();
     expect(shown()).toBe(false);
     on = true; await account.checkProvider(); // a first check that failed is asked again
@@ -107,7 +108,7 @@ describe('Discord button', () => {
 
   it('signs in with Discord', async () => {
     const sb = client(null, null);
-    const { account } = profileScreen({ makeClient: () => sb, checkDiscord: async () => true, redirectTo: 'https://drivegp.xyz/' });
+    const { account } = profileScreen({ makeClient: () => sb, checkProviders: async () => ({ discord: true }), redirectTo: 'https://drivegp.xyz/' });
     await account.signIn();
     expect(sb.auth.signInWithOAuth).toHaveBeenCalledWith({ provider: 'discord', options: { redirectTo: 'https://drivegp.xyz/' } });
   });
@@ -116,7 +117,7 @@ describe('Discord button', () => {
     const disabled = 'Unsupported provider: provider is not enabled';
     const sb = client(null, null);
     sb.auth.signInWithOAuth = vi.fn(async () => ({ error: { message: disabled } }));
-    const options = { makeClient: () => sb, checkDiscord: async () => true };
+    const options = { makeClient: () => sb, checkProviders: async () => ({ discord: true }) };
     const clicked = profileScreen(options), returned = profileScreen(options);
     await clicked.account.init();
     expect(clicked.shown()).toBe(true);
@@ -127,6 +128,65 @@ describe('Discord button', () => {
       expect(shown()).toBe(false);
       expect(account.state.error).toBe('');
     }
+  });
+});
+
+describe('email link and X', () => {
+  const screen = async (providers, sb = client(null, null)) => {
+    sb.auth.signInWithOtp ??= vi.fn(async () => ({ error: null }));
+    const made = profileScreen({ makeClient: () => sb, checkProviders: async () => providers, redirectTo: 'https://drivegp.xyz/' });
+    await made.account.init();
+    return { ...made, sb };
+  };
+
+  it('sends a link that can make an account, then says to check the email', async () => {
+    const { account, shown, $, sb } = await screen({ email: true });
+    expect([shown('profileEmailForm'), shown('profileSent')]).toEqual([true, false]);
+    $('profileEmail').value = ' a@example.com ';
+    $('profileEmailForm').on.submit({ preventDefault() {} });
+    await vi.waitFor(() => expect(account.state.sentTo).toBe('a@example.com'));
+    expect(sb.auth.signInWithOtp).toHaveBeenCalledWith({ email: 'a@example.com', options: { emailRedirectTo: 'https://drivegp.xyz/', shouldCreateUser: true } });
+    expect([shown('profileEmailForm'), shown('profileSent')]).toEqual([false, true]);
+    expect($('profileSentText').textContent).toMatch(/check your email/i);
+  });
+
+  it('keeps the form and says why when no link was sent', async () => {
+    const { account, shown, $, sb } = await screen({ email: true });
+    const says = async (address, text) => {
+      await account.sendLink(address);
+      expect(shown('profileEmailForm')).toBe(true);
+      expect($('profileMsg').textContent).toMatch(text);
+      expect(account.state).toMatchObject({ sentTo: '', sending: false });
+    };
+    await says('nope', /valid email/);
+    expect(sb.auth.signInWithOtp).not.toHaveBeenCalled();
+    sb.auth.signInWithOtp.mockResolvedValueOnce({ error: { status: 429, message: 'email rate limit exceeded' } });
+    await says('a@example.com', /Too many/);
+    sb.auth.signInWithOtp.mockRejectedValueOnce(new TypeError('offline'));
+    await says('a@example.com', /connection/);
+    sb.auth.signInWithOtp.mockResolvedValueOnce({ error: { code: 'email_provider_disabled', message: 'Email logins are disabled' } });
+    await account.sendLink('a@example.com');
+    await account.checkProvider();
+    expect(shown('profileEmailForm')).toBe(false);
+  });
+
+  it('offers email and X only when the settings say so, never X for twitter', async () => {
+    const read = (external) => authProviders({ fetch: async () => ({ ok: true, json: async () => ({ external }) }) });
+    expect(await read({ email: true, twitter: true })).toEqual({ discord: false, x: false, email: true });
+    expect(await read({ email: false, x: true })).toEqual({ discord: false, x: true, email: false });
+    const { account, shown, sb } = await screen({ discord: true, x: false, email: false });
+    expect([shown('profileEmailForm'), shown('profileX')]).toEqual([false, false]);
+    await account.signIn('x');
+    await account.sendLink('a@example.com');
+    expect(sb.auth.signInWithOAuth).not.toHaveBeenCalled();
+    expect(sb.auth.signInWithOtp).not.toHaveBeenCalled();
+  });
+
+  it('signs in with the x provider', async () => {
+    const { shown, $, sb } = await screen({ x: true });
+    expect(shown('profileX')).toBe(true);
+    $('profileX').on.click();
+    await vi.waitFor(() => expect(sb.auth.signInWithOAuth).toHaveBeenCalledWith({ provider: 'x', options: { redirectTo: 'https://drivegp.xyz/' } }));
   });
 });
 
