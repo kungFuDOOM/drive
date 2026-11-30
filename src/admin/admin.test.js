@@ -84,7 +84,8 @@ describe('track tester', () => {
     for (const kind of ['quick', 'daily', 'career']) expect(savesProgress(kind)).toBe(true);
     const game = file('../main.js');
     expect(game).toMatch(/if \(!savesProgress\(sessionKind\)\) \{[^}]*\} else if \(sessionKind === 'daily'\)/);
-    expect(game).toContain("sessionKind === 'daily' && dailyRun.eligible && !dailyRun.sent"); // the only claim
+    expect(game.match(/officialRuns\.claim\(/g)).toHaveLength(1); // the only claim, inside the daily branch
+    expect(game).toMatch(/if \(sessionKind === 'daily'\) \{[^\n]*\n[^\n]*\n\s*const entry = officialRuns\.claim\(/);
   });
 });
 

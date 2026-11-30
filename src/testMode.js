@@ -4,7 +4,7 @@ import { DAILY_RULES } from './daily/rules.js';
 export const TEST_KIND = 'test';
 export const TEST_NOTICE = 'TEST SESSION · NOTHING IS SENT OR SAVED';
 
-/** Race options: the daily's rules, with no `daily` map, so there is no official attempt to claim. */
+/** Race options: the daily's rules, with no `daily` map, so there is no daily lap to send. */
 export const testRaceOptions = ({ trackId, weather }) => ({ ...DAILY_RULES, track: trackId, weather, test: { trackId, weather } });
 
 /** Whether a session of this kind may write records and ghosts or submit a lap. */

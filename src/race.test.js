@@ -84,7 +84,7 @@ describe('time trial', () => {
     const laps = evs.filter((e) => e.type === 'laptime');
     expect(laps.length).toBeGreaterThanOrEqual(2);
     expect(laps[0].sectors.length).toBe(3);
-    expect(laps.some((l) => l.ghost)).toBe(true);
+    expect(laps.every((l) => l.ghost?.time === l.time)).toBe(true); // slower laps too: the daily may need any of them
     expect(r.player.finished).toBe(false);
     expect(evs.filter((e) => e.type === 'sector').length).toBeGreaterThanOrEqual(6);
   });

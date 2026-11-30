@@ -1,16 +1,25 @@
-// The one official run per day: the player's FIRST completed lap of today. Later laps are replays and are
-// never sent. The server has the last word (its `official` flag and its official-only leaderboard).
+// The official run of a day: the player's BEST lap that started on that day. Unlimited attempts; only a lap that
+// beats the day's best is sent. The server has the last word (one record per player and day, and its leaderboard).
 //
 // save.official[dayId] = { timeMs, status, rank, run? }
-//   'pending'  our first lap, not yet confirmed (`run` is kept so it can be sent again)
-//   'official' the server holds this time as the day's official run
-//   'rejected' the server stored our lap as unofficial, and we have not seen which run counts
+//   'pending'  our best lap, not yet confirmed (`run` is kept so it can be sent again)
+//   'official' the server holds this time as our record of the day
+//   'rejected' the server would not count our lap, and holds no time of ours that we have seen
+import { dayId } from './date.js';
 
 export const getOfficial = (save, id) => save.official?.[id] || null;
 
-/** Server truth from a leaderboard reply: `me` is only ever this player's official run. */
+/** Does a lap begun at `startedAt` (ms) count for day `id`? Only if it started before that day's Pacific midnight ended it. */
+export const lapCounts = (id, startedAt) => Number.isFinite(startedAt) && dayId(startedAt) === id;
+
+/**
+ * Server truth from a leaderboard reply: `me` is this player's record. A record only ever gets faster, so a slower
+ * `me` is behind what we know (a lap still unconfirmed, or an old reply) and never replaces it.
+ */
 export function adoptBoard(save, id, me) {
   if (!Number.isFinite(me?.time_ms)) return false;
+  const rec = getOfficial(save, id);
+  if (rec && rec.status !== 'rejected' && rec.timeMs < me.time_ms) return false;
   save.official[id] = { timeMs: me.time_ms, status: 'official', rank: me.rank };
   return true;
 }
@@ -19,7 +28,11 @@ export function adoptBoard(save, id, me) {
 export function applyAnswer(save, entry) {
   const rec = getOfficial(save, entry.run.dayId);
   if (rec?.status !== 'pending' || rec.timeMs !== entry.run.timeMs || entry.status !== 'sent') return false;
-  save.official[entry.run.dayId] = { timeMs: rec.timeMs, status: entry.official ? 'official' : 'rejected', rank: entry.rank };
+  // not stored, but the server has a time at least as good (this lap arrived before, or another one beat it)
+  const held = !entry.official && Number.isFinite(entry.bestMs) && entry.bestMs <= rec.timeMs;
+  save.official[entry.run.dayId] = {
+    timeMs: held ? entry.bestMs : rec.timeMs, status: entry.official || held ? 'official' : 'rejected', rank: entry.rank,
+  };
   return true;
 }
 
@@ -28,14 +41,16 @@ export function createOfficialRuns({ save, persist, api, submitter, playerId }) 
   let syncing = null;
   return {
     /**
-     * A lap of day `map.dayId` was just completed. If it is the first one of that day, it becomes the official
-     * attempt: remembered and sent at once, whatever the time. Returns the submitter entry, else null.
+     * A lap of day `map.dayId`, begun at `startedAt` (ms), was just completed. If it started on that day and beats
+     * the day's best, it is remembered and sent at once. Returns the submitter entry, else null.
      */
-    claim(map, time, ghost) {
-      if (getOfficial(save, map.dayId)) return null;
-      const entry = submitter.submit(map, time, ghost);
+    claim(map, time, ghost, startedAt) {
+      if (!lapCounts(map.dayId, startedAt)) return null;
+      const best = getOfficial(save, map.dayId);
+      if (best && !(Math.round(time * 1000) < best.timeMs)) return null;
+      const entry = submitter.submit(map, time, ghost, startedAt);
       if (!entry) return null;
-      for (const rec of Object.values(save.official)) delete rec.run; // older unsent laps can no longer be accepted
+      for (const rec of Object.values(save.official)) delete rec.run; // only the newest unsent lap is kept
       save.official[map.dayId] = { timeMs: entry.run.timeMs, status: 'pending', rank: null, run: entry.run };
       persist();
       return entry;
@@ -45,8 +60,8 @@ export function createOfficialRuns({ save, persist, api, submitter, playerId }) 
     /** Take today's leaderboard reply as the truth. */
     board(id, result) { if (result.ok && adoptBoard(save, id, result.data.me)) persist(); },
     /**
-     * Send a still unconfirmed official lap of today again (it failed earlier, or the page closed).
-     * The board is asked first: if the lap did arrive, sending it again would only add an unofficial copy.
+     * Send a still unconfirmed best lap of today again (it failed earlier, or the page closed).
+     * The board is asked first: if the lap did arrive, there is nothing to send.
      */
     sync(todayId) {
       syncing ||= (async () => {

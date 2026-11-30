@@ -6,7 +6,7 @@ const time = (ms) => formatTime(ms / 1000);
 
 export const BOARD_LIMIT = 25; // rows asked for
 export const PAST_CLOSED = 'Past leaderboards are private. Only your own result is shown.';
-export const NOT_ON_BOARD = 'Not on the board yet — your first lap today counts';
+export const NOT_ON_BOARD = 'Not on the board yet — your best lap today counts';
 
 /**
  * result: null while loading, else what api.leaderboard resolved to.
@@ -22,7 +22,7 @@ export function leaderboardView(result, offBoard = NOT_ON_BOARD) {
   return {
     state: 'ok',
     rows: top.map((r) => ({ rank: String(r.rank), name: publicName(r.name), time: time(r.time_ms), me: !!r.me })),
-    note: closed ? PAST_CLOSED : top.length ? '' : 'No official times yet — be the first!',
+    note: closed ? PAST_CLOSED : top.length ? '' : 'No times yet — be the first!',
     you: me ? `YOU #${me.rank}${total == null ? '' : ` of ${total}`}  ·  ${time(me.time_ms)}` : offBoard,
     mine: me && !top.some((r) => r.me) ? { rank: String(me.rank), name: publicName(me.name), time: time(me.time_ms), me: true } : null,
   };
@@ -35,12 +35,14 @@ export function shortBoard(view, count) {
   return mine ? [...rows, { ...mine, apart: Number(mine.rank) > rows.length + 1 }] : rows;
 }
 
-/** Result screen of the run that set the official lap, from its submitter entry. */
+/** Result screen of a run that sent a new best, from its submitter entry. */
 export function submitLine(entry) {
-  if (entry.status === 'sending') return 'SENDING YOUR OFFICIAL TIME…';
+  if (entry.status === 'sending') return 'SENDING YOUR BEST LAP…';
   if (entry.status === 'sent') {
-    if (entry.official) return entry.rank == null ? 'OFFICIAL TIME ACCEPTED' : `LEADERBOARD: YOU ARE #${entry.rank}`;
-    return entry.rank == null ? 'THE SERVER DID NOT COUNT THIS LAP' : `TODAY’S OFFICIAL RUN WAS ALREADY USED. IT IS #${entry.rank}`;
+    // `official`: stored now. best_ms equal to ours: it had already arrived.
+    if (entry.official || entry.bestMs === entry.run?.timeMs) return entry.rank == null ? 'BEST TIME ACCEPTED' : `LEADERBOARD: YOU ARE #${entry.rank}`;
+    if (entry.bestMs != null) return `YOUR FASTER ${time(entry.bestMs)} STILL COUNTS${entry.rank == null ? '' : `. YOU ARE #${entry.rank}`}`;
+    return 'THE SERVER DID NOT COUNT THIS LAP';
   }
-  return entry.offline ? 'OFFLINE: OFFICIAL LAP SAVED, IT WILL BE SENT WHEN YOU ARE BACK TODAY' : 'LEADERBOARD UNAVAILABLE: OFFICIAL LAP SAVED, IT WILL BE SENT AGAIN TODAY';
+  return entry.offline ? 'OFFLINE: BEST LAP SAVED, IT WILL BE SENT WHEN YOU ARE BACK TODAY' : 'LEADERBOARD UNAVAILABLE: BEST LAP SAVED, IT WILL BE SENT AGAIN TODAY';
 }

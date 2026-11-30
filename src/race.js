@@ -225,7 +225,7 @@ export class Race {
       const out = { ...e, type: e.type === 'lap' ? 'laptime' : e.type === 'sector' ? 'sector' : 'startline', car: p };
       if (e.type === 'lap') {
         if (p.lapTimes.length) { p.lapTimes[p.lapTimes.length - 1] = e.time; p.bestLap = Math.min(...p.lapTimes); }
-        if (e.isBest) out.ghost = finishGhost(this.ghostRec, e.time);
+        out.ghost = finishGhost(this.ghostRec, e.time); // every lap: any may be the daily's best of the day
         resetGhost(this.ghostRec);
       } else if (e.type === 'start') resetGhost(this.ghostRec);
       this.events.push(out);
