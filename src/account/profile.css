@@ -19,6 +19,8 @@
 .profile-email.hidden { display: none; }
 #profileSentText { color: #8dff9e; overflow-wrap: anywhere; }
 #profileMsg { color: #ff9f7a; }
+.profile-legal a { color: inherit; touch-action: manipulation; }
+.profile-legal a.is-focus, .profile-legal a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 #profile .profile-hub, #profile .profile-body, #profile .profile-body * { touch-action: pan-y; }
 #profile button, #profile input { touch-action: manipulation; }
 @media (max-aspect-ratio: 1/1) {

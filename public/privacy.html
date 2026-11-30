@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="theme-color" content="#000000" />
+<title>DriveGP Privacy</title>
+<meta name="description" content="What DriveGP stores and who can see it." />
+<link rel="canonical" href="https://drivegp.xyz/privacy.html" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<style>
+  body { margin: 0; background: #000; color: #e7f1fb; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 40em; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { margin: 16px 0 4px; color: #ffe14a; font-size: 28px; line-height: 1.2; text-shadow: 2px 2px 0 #c8341f; }
+  h2 { margin: 28px 0 6px; color: #ffe14a; font-size: 18px; }
+  p { margin: 8px 0; }
+  ul { margin: 8px 0; padding-left: 1.2em; }
+  li { margin: 4px 0; }
+  a { color: #ffe14a; }
+  a:hover { color: #fff; }
+  nav { display: flex; gap: 16px; flex-wrap: wrap; font-size: 14px; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 2px solid #e8472a; }
+  .updated { color: #9fb4c8; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/">&larr; Back to the game</a><a href="/terms.html">Terms</a></nav>
+  <h1>DriveGP Privacy</h1>
+  <p class="updated">Last updated: November 29, 2026</p>
+
+  <p>DriveGP is published by kungFuDOOM. This page explains what the game stores. Also read the <a href="/terms.html">DriveGP Terms</a>.</p>
+
+  <h2>Playing without signing in</h2>
+  <p>You don't need an account. Your settings, game progress and car are saved in your browser on this device. <strong>Daily laps are the exception:</strong> even as a guest, when you set a new best official lap of the day, the game sends it to the online leaderboard.</p>
+
+  <h2>What is stored</h2>
+  <ul>
+    <li><strong>Player id:</strong> a random id created on your device. It goes with your daily laps and leaderboard requests. If you sign in, your account claims an id: usually this one, so your daily history stays with you.</li>
+    <li><strong>Display name:</strong> the name you choose, or &ldquo;Driver&rdquo; on the leaderboard if you don't set one.</li>
+    <li><strong>Daily laps and replays:</strong> your best official lap of each day, including the day and track, the time, when the lap started and was sent, the driving path used for the replay and the car livery used.</li>
+    <li><strong>Profile:</strong> if you sign in, your player id, display name and car livery (colors, pattern and number).</li>
+    <li><strong>Sign-in details:</strong> if you sign in with Discord, X or an email link, the sign-in service stores your account id with that sign-in method and your email address, if provided. Discord or X may also send basic account details, such as your username and picture link, which the sign-in service may keep. These are used only to sign you in and keep your profile. Your browser also saves your sign-in session.</li>
+    <li><strong>Abuse protection:</strong> when a daily lap is sent, the server stores a hash (a scrambled form) of your IP address with lap records and submission counters, to limit spam and abuse.</li>
+  </ul>
+
+  <h2>What others can see</h2>
+  <p>Leaderboard data is public: your display name, lap times and replays (including your car's livery) may be shown to other players. Don't use a name you want to keep private. The leaderboard doesn't show your email address.</p>
+
+  <h2>Services we use</h2>
+  <p>The site is hosted on GitHub Pages. Supabase runs the sign-in service and the leaderboard database. These services process technical data, such as your IP address, to do their jobs, and may log it. If you sign in with Discord or X, or use an email link, the services involved in that sign-in handle your data under their own policies.</p>
+
+  <h2>No selling, no ad tracking</h2>
+  <p>kungFuDOOM does not sell your personal data. The game has no ads, tracking pixels or analytics trackers.</p>
+
+  <h2>Contact</h2>
+  <p>For questions, or to ask for your data to be removed, <a href="https://github.com/kungFuDOOM/drive/issues">open an issue on GitHub</a>. Issues are public, so don't post your email address or other private information.</p>
+
+  <footer><nav><a href="/">Back to the game</a><a href="/terms.html">DriveGP Terms</a></nav></footer>
+</main>
+</body>
+</html>
