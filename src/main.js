@@ -546,7 +546,7 @@ function beginIntro() {
   $('introLocation').textContent = track.name.toUpperCase();
   $('introDetails').textContent = cutsceneSubtitle(theme, race, round);
   $('introShot').textContent = race.solo ? 'TIME TRIAL  ·  YOUR CAR' : `GRID ${race.cars.length}  ·  YOUR START P${race.player.pos}`;
-  $('introEyebrow').textContent = race.solo ? 'DRIVE  ·  THE PERFECT LAP' : 'DRIVE  ·  RACE DAY';
+  $('introEyebrow').textContent = race.solo ? 'DRIVEGP  ·  THE PERFECT LAP' : 'DRIVEGP  ·  RACE DAY';
   $('introTitleCard').hidden = false;
   $('broadcastIntro').classList.remove('hidden');
   document.body.classList.add('intro-active');

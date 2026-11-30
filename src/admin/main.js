@@ -16,7 +16,7 @@ import { openVideoDialog } from './videoUi.js';
 const root = document.querySelector('#admin');
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,{ auth: { storageKey: ADMIN_AUTH_KEY, persistSession: true, detectSessionInUrl: true } });
 
-const shell = (inner) => { root.innerHTML = `<main><header><h1>Drive admin</h1><span data-who></span></header>${inner}</main>`; };
+const shell = (inner) => { root.innerHTML = `<main><header><h1>DriveGP admin</h1><span data-who></span></header>${inner}</main>`; };
 const signOutButton = () => root.querySelector('[data-out]')?.addEventListener('click', () => sb.auth.signOut().then(() => location.reload()));
 
 function signIn() {

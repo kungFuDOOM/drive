@@ -1,4 +1,4 @@
-# Drive
+# DriveGP
 
 Original, IP-free pixel-art open-wheel racing prototype (Vite + Three.js). All teams, corners and the circuit are made up.
 
@@ -107,4 +107,4 @@ Rain may start mid-race (default "RAIN?" setting): it lowers grip, tires wear (s
 - Dry solo-lap bots with identical steering: **brake 42.88 s / lift-only 51.38 s / flat-out 46.72 s**. Lift-only goes off for 21.83% of frames. These are game simulation benchmarks, not a claim of real-F1 fidelity.
 
 ## Backend
-The daily leaderboard and `admin.html` use Drive's own Supabase project. The URL and publishable key live in `src/supabaseConfig.js`; a build can override them with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The database is `supabase/migrations/` (its header says how to add an admin).
+The daily leaderboard and `admin.html` use DriveGP's own Supabase project. The URL and publishable key live in `src/supabaseConfig.js`; a build can override them with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The database is `supabase/migrations/` (its header says how to add an admin).
