@@ -26,6 +26,21 @@ export const FIXED_DAYS = [
   { day: '2026-12-04', trackId: 'gantry' },
   { day: '2026-12-05', trackId: 'cider' },
   { day: '2026-12-06', trackId: 'petalstone' },
+  { day: '2026-12-07', trackId: 'tidewall' },
+  { day: '2026-12-09', trackId: 'ardenne' },
+  { day: '2026-12-11', trackId: 'torii' },
+  { day: '2026-12-13', trackId: 'lanternrow' },
+  { day: '2026-12-15', trackId: 'oasisstrip' },
+  { day: '2026-12-17', trackId: 'larchwood' },
+  { day: '2026-12-19', trackId: 'millpond' },
+  { day: '2026-12-21', trackId: 'embassycrescent' },
+  { day: '2026-12-23', trackId: 'pinatapass' },
+  { day: '2026-12-25', trackId: 'orbitdelta' },
+  { day: '2026-12-27', trackId: 'haywire' },
+  { day: '2026-12-29', trackId: 'corniche' },
+  { day: '2026-12-31', trackId: 'mosshollow' },
+  { day: '2027-01-02', trackId: 'zocalo' },
+  { day: '2027-01-04', trackId: 'mesaswitch' },
 ];
 
 /** Daily #1. */
