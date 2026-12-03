@@ -24,13 +24,14 @@
 #profile .profile-hub, #profile .profile-body, #profile .profile-body * { touch-action: pan-y; }
 #profile button, #profile input { touch-action: manipulation; }
 @media (max-aspect-ratio: 1/1) {
-  /* portrait: the whole hub scrolls */
-  #profile .shell { overflow-y: auto; }
-  .profile-body { display: flex; flex-direction: column; flex: 0 0 auto; }
-  .profile-side, .profile-laps { overflow: visible; }
-  /* BACK stays on screen however long the page is, and above Safari's bottom bar */
-  #profile.front.screen { height: 100vh; height: 100dvh; bottom: auto; }
-  #profile .actions { margin-top: 0; position: sticky; bottom: 0; z-index: 5; }
+  /* portrait: header and BACK stay put, the cards between them scroll as one column.
+     The scroller must not be the .shell: that has pointer-events: none, and iOS Safari would not finger-scroll it.
+     #profile selectors: front.css loads after this file. */
+  #profile.front.screen { height: 100vh; height: 100dvh; bottom: auto; } /* dvh keeps BACK above Safari's bottom bar */
+  #profile .shell { overflow: hidden; }
+  #profile .profile-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 5px 5px 0; /* room for the plate shadows */ }
+  #profile .profile-body > * { flex: 0 0 auto; overflow: visible; }
+  #profile .actions { margin-top: 0; }
 }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) {
   #profile .brandbar { min-height: 44px; }
