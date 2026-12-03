@@ -26,6 +26,9 @@ export const FIXED_DAYS = [
   { day: '2026-12-04', trackId: 'gantry' },
   { day: '2026-12-05', trackId: 'cider' },
   { day: '2026-12-06', trackId: 'petalstone' },
+  { day: '2026-12-07', trackId: 'tidewall' },
+  { day: '2026-12-09', trackId: 'ardenne' },
+  { day: '2026-12-11', trackId: 'torii' },
 ];
 
 /** Daily #1. */

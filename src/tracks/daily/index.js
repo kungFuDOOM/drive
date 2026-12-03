@@ -15,6 +15,9 @@ export const DAILY_ONLY_TRACKS = {
   'gantry': () => import('./gantry.js'),
   'cider': () => import('./cider.js'),
   'petalstone': () => import('./petalstone.js'),
+  'tidewall': () => import('./tidewall.js'),
+  'ardenne': () => import('./ardenne.js'),
+  'torii': () => import('./torii.js'),
   // 'harbourloop': () => import('./harbourloop.js'),
 };
 
