@@ -1343,14 +1343,17 @@ export function createCircuitDay(styleOverrides) {
         got++;
       }
     }
-    if (S.scenery) {
+    if (S.scenery || typeof tr.def.scenery === 'function') {
       // site(): corridor-check and claim a round footprint for a scenery prop; its lowest ground height, or null
       // checked = the caller already ran free() on a multi-circle footprint, whose circles overlap each other
+      // A track may add its own set pieces (def.scenery) on top of the theme. Tracks without one are unchanged.
       const site = (kind, x, z, r, checked = false) => {
         if ((!checked && !free(x, z, r * 0.8)) || !tryPlace(kind, x, z, null, r)) return null;
         reserve(x, z, r * 0.8); return lastGround.lo;
       };
-      extras = S.scenery({ T, S, group, keep, std, addMesh, stand, sectorize, site, free, groundAt: gy });
+      const ctx = { T, S, group, keep, std, addMesh, stand, sectorize, site, free, groundAt: gy };
+      const live = [S.scenery, tr.def.scenery].filter((fn) => typeof fn === 'function').map((fn) => fn(ctx)).filter(Boolean);
+      extras = live.length ? { update(time) { for (const p of live) p.update?.(time); } } : null;
     }
     addMesh(props, mats.walls, 'props', true, true);
     if (neonStrips.length) {
