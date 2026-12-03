@@ -18,6 +18,12 @@ export const DAILY_ONLY_TRACKS = {
   'tidewall': () => import('./tidewall.js'),
   'ardenne': () => import('./ardenne.js'),
   'torii': () => import('./torii.js'),
+  'lanternrow': () => import('./lanternrow.js'),
+  'oasisstrip': () => import('./oasisstrip.js'),
+  'larchwood': () => import('./larchwood.js'),
+  'millpond': () => import('./millpond.js'),
+  'embassycrescent': () => import('./embassycrescent.js'),
+  'pinatapass': () => import('./pinatapass.js'),
   // 'harbourloop': () => import('./harbourloop.js'),
 };
 

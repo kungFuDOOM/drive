@@ -9,7 +9,7 @@ import { dailyMap, FIXED_DAYS } from '../../daily/schedule.js';
 import { thumbPixels } from '../../menuArt.js';
 // MAP_FILES: the December batch of daily-only circuits (one file each; the schedule lines are checked below).
 const MAP_FILES = import.meta.glob('./*.js', { eager: true });
-const BATCH = ['tidewall', 'ardenne', 'torii'];
+const BATCH = ['tidewall', 'ardenne', 'torii', 'lanternrow', 'oasisstrip', 'larchwood', 'millpond', 'embassycrescent', 'pinatapass'];
 const defs = BATCH.map((id) => MAP_FILES[`./${id}.js`].default);
 
 describe('the December daily map batch', () => {
