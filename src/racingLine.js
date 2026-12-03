@@ -214,12 +214,18 @@ export function guideColor(aReq, cap, out, o = 0) {
   return guideLevel(aReq, cap);
 }
 
-export const GUIDE_BACK = 8, GUIDE_AHEAD = 140, GUIDE_HALF_W = 0.75, GUIDE_LIFT = 0.07;
+export const GUIDE_BACK = 8, GUIDE_AHEAD = 140, GUIDE_HALF_W = 0.7, GUIDE_CORE_W = 0.3, GUIDE_LIFT = 0.07;
+/** Peak vertex alpha, reached across the core; the ribbon falls off to nothing at its outer edges. */
+export const GUIDE_ALPHA = 0.75;
+/** Cross-section, left to right: offset from the line (m) and share of the peak alpha. */
+const GUIDE_SECTION = [[GUIDE_HALF_W, 0], [GUIDE_CORE_W, 1], [-GUIDE_CORE_W, 1], [-GUIDE_HALF_W, 0]];
+export const GUIDE_VERTS = GUIDE_SECTION.length;
 export const guideSamples = (track) => Math.ceil((GUIDE_BACK + GUIDE_AHEAD) / track.ds) + 1;
 
 /**
- * Fill typed buffers with the guide ribbon for a car at path position s with speed v. Two vertices per sample
- * (left/right of the line). pos: 3 floats/vertex, col: 4 floats/vertex (rgb + fade alpha). No allocation.
+ * Fill typed buffers with the guide ribbon for a car at path position s with speed v. GUIDE_VERTS vertices per sample
+ * (left to right across the line: edge, core, core, edge). pos: 3 floats/vertex, col: 4 floats/vertex (rgb + alpha).
+ * No allocation.
  * `gripScale` mirrors the AI (sqrt grip); `cap` is the car's brake capacity at the current speed.
  * Returns the number of samples written.
  */
@@ -235,14 +241,13 @@ export function fillGuide(track, cls, s, v, grip, pos, col, count = guideSamples
     const vt = prof[i] * scale;
     const aReq = dist < 0 ? 0 : requiredDecel(v, vt, dist);
     guideColor(aReq, cap, rgb);
-    const dl = line.d[i] + GUIDE_HALF_W, dr = line.d[i] - GUIDE_HALF_W, y = track.py[i] + GUIDE_LIFT;
-    const yl = y + track.liftAt(i, dl), yr = y + track.liftAt(i, dr);
-    const o = k * 6, c = k * 8;
-    pos[o] = track.px[i] + track.nx[i] * dl; pos[o + 1] = yl; pos[o + 2] = track.pz[i] + track.nz[i] * dl;
-    pos[o + 3] = track.px[i] + track.nx[i] * dr; pos[o + 4] = yr; pos[o + 5] = track.pz[i] + track.nz[i] * dr;
     const fade = Math.min(1, Math.max(0, (dist + GUIDE_BACK) / 6)) * Math.min(1, Math.max(0, (GUIDE_AHEAD - dist) / 30));
-    col[c] = col[c + 4] = rgb[0]; col[c + 1] = col[c + 5] = rgb[1]; col[c + 2] = col[c + 6] = rgb[2];
-    col[c + 3] = col[c + 7] = 0.9 * fade;
+    for (let j = 0; j < GUIDE_VERTS; j++) {
+      const d = line.d[i] + GUIDE_SECTION[j][0], q = k * GUIDE_VERTS + j, o = q * 3, c = q * 4;
+      pos[o] = track.px[i] + track.nx[i] * d; pos[o + 1] = track.py[i] + GUIDE_LIFT + track.liftAt(i, d); pos[o + 2] = track.pz[i] + track.nz[i] * d;
+      col[c] = rgb[0]; col[c + 1] = rgb[1]; col[c + 2] = rgb[2];
+      col[c + 3] = GUIDE_ALPHA * GUIDE_SECTION[j][1] * fade;
+    }
   }
   return count;
 }

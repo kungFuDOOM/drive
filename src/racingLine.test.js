@@ -3,8 +3,9 @@ import { Track } from './track.js';
 import { CLASSES, brakeCapacity } from './physics.js';
 import {
   computeRacingLine, lineProfile, LINE_MARGIN, LINE_MARGIN_SQUEEZE, requiredDecel, guideLevel, guideColor, GUIDE, fillGuide, guideSamples,
-  GUIDE_LIFT, GUIDE_AHEAD, GUIDE_BACK, lineGuideEnabled, K_TIGHT,
+  GUIDE_LIFT, GUIDE_AHEAD, GUIDE_BACK, GUIDE_HALF_W, GUIDE_CORE_W, GUIDE_ALPHA, GUIDE_VERTS, lineGuideEnabled, K_TIGHT,
 } from './racingLine.js';
+import { createLineGuide, GUIDE_OPACITY } from './lineGuideMesh.js';
 import { DIFFICULTY } from './progress.js';
 
 const T = new Track(), gp = CLASSES.gp, line = computeRacingLine(T), prof = lineProfile(T, gp);
@@ -125,9 +126,9 @@ describe('F1-style guide colours', () => {
   const apex = (() => { let bi = 0; for (let i = 0; i < T.n; i++) if (T.sectionName(i) === 'Moat Sweep' && prof.v[i] < prof.v[bi] || (bi === 0 && T.sectionName(i) === 'Moat Sweep')) bi = i; return bi; })();
   const sApex = apex * T.ds;
   const ribbon = (s, v) => {
-    const n = guideSamples(T), pos = new Float32Array(n * 6), col = new Float32Array(n * 8);
+    const n = guideSamples(T), pos = new Float32Array(n * GUIDE_VERTS * 3), col = new Float32Array(n * GUIDE_VERTS * 4);
     fillGuide(T, gp, s, v, 1, pos, col, n);
-    const lv = []; for (let k = 0; k < n; k++) lv.push(col[k * 8] > 0.9 && col[k * 8 + 1] < 0.5 ? 2 : col[k * 8] > 0.9 ? 1 : 0);
+    const lv = []; for (let k = 0; k < n; k++) { const c = k * GUIDE_VERTS * 4; lv.push(col[c] > 0.9 && col[c + 1] < 0.5 ? 2 : col[c] > 0.9 ? 1 : 0); }
     return { pos, col, lv, n };
   };
   it('the same stretch of road changes colour with the player speed (not pre-baked)', () => {
@@ -154,7 +155,9 @@ describe('F1-style guide colours', () => {
     const s = 300, r = ribbon(s, 50);
     expect(r.n).toBe(guideSamples(T));
     for (let k = 0; k < r.n; k++) {
-      const x = (r.pos[k * 6] + r.pos[k * 6 + 3]) / 2, z = (r.pos[k * 6 + 2] + r.pos[k * 6 + 5]) / 2, y = r.pos[k * 6 + 1];
+      const l = k * GUIDE_VERTS * 3, rt = l + (GUIDE_VERTS - 1) * 3; // outer edges
+      const x = (r.pos[l] + r.pos[rt]) / 2, z = (r.pos[l + 2] + r.pos[rt + 2]) / 2, y = r.pos[l + 1];
+      expect(Math.hypot(r.pos[l] - r.pos[rt], r.pos[l + 2] - r.pos[rt + 2])).toBeCloseTo(2 * GUIDE_HALF_W, 2);
       const loc = T.locateGlobal(x, z);
       expect(Math.abs(loc.d - line.d[loc.i])).toBeLessThan(0.3);
       expect(y - T.py[loc.i]).toBeGreaterThanOrEqual(0.03);
@@ -164,7 +167,26 @@ describe('F1-style guide colours', () => {
     expect(GUIDE_AHEAD).toBeGreaterThanOrEqual(80); expect(GUIDE_AHEAD).toBeLessThanOrEqual(160);
     expect(GUIDE_BACK).toBeLessThanOrEqual(10);
     // fades in at the tail and out at the far end
-    expect(r.col[3]).toBeLessThan(0.2); expect(r.col[(r.n - 1) * 8 + 3]).toBeLessThan(0.2);
+    const core = (k) => r.col[(k * GUIDE_VERTS + 1) * 4 + 3];
+    expect(core(0)).toBeLessThan(0.2); expect(core(r.n - 1)).toBeLessThan(0.2);
+  });
+  it('is see-through with soft edges: modest peak opacity in the core, nothing at the outer edges', () => {
+    const r = ribbon(300, 50), mid = Math.floor(r.n / 3);
+    const alpha = (j) => r.col[(mid * GUIDE_VERTS + j) * 4 + 3];
+    expect(alpha(0)).toBe(0); expect(alpha(GUIDE_VERTS - 1)).toBe(0);
+    expect(alpha(1)).toBeCloseTo(GUIDE_ALPHA, 5); expect(alpha(2)).toBeCloseTo(GUIDE_ALPHA, 5);
+    const guide = createLineGuide(T, gp), peak = guide.mesh.material.opacity * GUIDE_ALPHA;
+    expect(guide.mesh.material.opacity).toBe(GUIDE_OPACITY);
+    expect(peak).toBeGreaterThanOrEqual(0.22); expect(peak).toBeLessThanOrEqual(0.35);
+    expect(GUIDE_CORE_W).toBeLessThan(GUIDE_HALF_W); expect(GUIDE_HALF_W).toBeLessThan(0.75);
+  });
+  it('the mesh status still classifies the visible body of the fainter ribbon', () => {
+    const guide = createLineGuide(T, gp);
+    guide.setEnabled(true); guide.update(sApex - 90, 85, 1);
+    const { reds, yellows, greens } = guide.status;
+    expect(reds).toBeGreaterThan(3);
+    expect(reds + yellows + greens).toBeGreaterThan(guide.n * 0.8);
+    expect(guide.mesh.geometry.index.count).toBe((guide.n - 1) * (GUIDE_VERTS - 1) * 6);
   });
 });
 
