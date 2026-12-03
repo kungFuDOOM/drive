@@ -35,6 +35,12 @@ export const FIXED_DAYS = [
   { day: '2026-12-19', trackId: 'millpond' },
   { day: '2026-12-21', trackId: 'embassycrescent' },
   { day: '2026-12-23', trackId: 'pinatapass' },
+  { day: '2026-12-25', trackId: 'orbitdelta' },
+  { day: '2026-12-27', trackId: 'haywire' },
+  { day: '2026-12-29', trackId: 'corniche' },
+  { day: '2026-12-31', trackId: 'mosshollow' },
+  { day: '2027-01-02', trackId: 'zocalo' },
+  { day: '2027-01-04', trackId: 'mesaswitch' },
 ];
 
 /** Daily #1. */

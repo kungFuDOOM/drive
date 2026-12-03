@@ -24,6 +24,12 @@ export const DAILY_ONLY_TRACKS = {
   'millpond': () => import('./millpond.js'),
   'embassycrescent': () => import('./embassycrescent.js'),
   'pinatapass': () => import('./pinatapass.js'),
+  'orbitdelta': () => import('./orbitdelta.js'),
+  'haywire': () => import('./haywire.js'),
+  'corniche': () => import('./corniche.js'),
+  'mosshollow': () => import('./mosshollow.js'),
+  'zocalo': () => import('./zocalo.js'),
+  'mesaswitch': () => import('./mesaswitch.js'),
   // 'harbourloop': () => import('./harbourloop.js'),
 };
 
