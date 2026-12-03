@@ -5,10 +5,10 @@
 const CP = [
   // Fiesta Straight (pit straight, along the top of the plateau)
   [0, 16, 0, 10, 16], [140, 16, 0, 10, 16], [270, 16, 0, 10, 16],
-  // Piñata Chicane: right, left, right
-  [362, 16, 0, 9, 15], [402, 16, 12, 8, 12], [421, 16, 40, 7.5, 11], [452, 16, 55, 7.5, 11], [476, 16, 84, 8, 13],
+  // Piñata Chicane: right, left, right; two matched flicks, then one apex that drives straight out into Ribbon Run
+  [366, 16, 0, 9, 15], [400.4, 16, 10.2, 8, 12], [421.5, 16, 40.3, 7.5, 11], [455.2, 16, 55.5, 7.5, 11], [477.8, 16, 87.8, 8, 13],
   // Ribbon Run: the quick, flat middle, heading back west
-  [470, 16, 122, 8.5, 15], [432, 16, 145, 8.5, 15], [360, 16, 141, 8.5, 15], [280, 16, 114, 8.5, 15],
+  [470.2, 16, 122, 8.5, 15], [432, 16, 145, 8.5, 15], [360, 16, 141, 8.5, 15], [280, 16, 114, 8.5, 15],
   [195, 16, 111, 8.5, 15], [105, 16, 138, 8.5, 15], [15, 16, 134, 8.5, 15], [-60, 16, 108, 9, 15],
   // Kite Sweep: a long left over the lip, the road falls away into the stadium
   [-130, 14.5, 106, 9, 14], [-170, 11.5, 122, 9, 13], [-188, 8.5, 155, 9.5, 11], [-179, 6, 200, 10, 8],
