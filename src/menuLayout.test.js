@@ -20,10 +20,17 @@ describe('responsive race setup layout', () => {
     expect(css).toMatch(/#menu \.tmeta \{ flex: 1 1 0; \}/);
   });
 
-  it('pins BACK on screen where the whole Daily or Profile hub scrolls in portrait', () => {
-    for (const [file, actions] of [['daily/daily.css', '#daily \\.daily-hub \\.actions'], ['account/profile.css', '#profile \\.actions']]) {
+  it('scrolls the cards, not the shell, between a fixed header and BACK in portrait Daily and Profile', () => {
+    for (const [file, id, body] of [['daily/daily.css', 'daily', 'daily-body'], ['account/profile.css', 'profile', 'profile-body']]) {
       const sheet = readFileSync(join(root, file), 'utf8');
-      expect(sheet).toMatch(new RegExp(`@media \\(max-aspect-ratio: 1/1\\) \\{[\\s\\S]*?${actions} \\{[^}]*position: sticky; bottom: 0;`));
+      const portrait = sheet.slice(sheet.indexOf('@media (max-aspect-ratio: 1/1) {\n  /* portrait: header and BACK'));
+      const rule = (selector) => portrait.match(new RegExp(`\n  ${selector} \\{([^}]*)\\}`))?.[1] ?? '';
+      expect(rule(`#${id}\\.front\\.screen`)).toContain('height: 100dvh;');
+      expect(rule(`#${id} \\.(?:shell|daily-hub)`)).toContain('overflow: hidden;');
+      const scroller = rule(`#${id} \\.${body}`);
+      for (const decl of ['flex: 1 1 0;', 'min-height: 0;', 'overflow-y: auto;', '-webkit-overflow-scrolling: touch;']) expect(scroller).toContain(decl);
+      expect(rule(`#${id} \\.${body} > \\*`)).toContain('flex: 0 0 auto;');
+      expect(sheet).toContain(`#${id} .${body}, #${id} .${body} * { touch-action: pan-y; }`);
     }
   });
 

@@ -185,12 +185,13 @@
 .modal .btn.is-focus { outline: 3px solid var(--gold); outline-offset: 2px; }
 
 @media (max-aspect-ratio: 1/1) {
-  /* portrait: today's card keeps its height, the whole hub scrolls */
-  .daily-body, .hub > .daily-body { display: flex; flex-direction: column; flex: 0 0 auto; }
-  .daily-today, .daily-board, .daily-past { overflow: visible; }
-  /* BACK stays on screen: in the scrolling flow it sits below all 14 past days. dvh keeps it above Safari's bottom bar. */
-  #daily.front.screen { height: 100vh; height: 100dvh; bottom: auto; }
-  #daily .daily-hub .actions { margin-top: 0; position: sticky; bottom: 0; z-index: 5; /* over the .front buttons (3) that scroll under it */ }
+  /* portrait: header and BACK stay put, the cards between them scroll as one column.
+     The scroller must not be the .shell: that has pointer-events: none, and iOS Safari would not finger-scroll it. */
+  #daily.front.screen { height: 100vh; height: 100dvh; bottom: auto; } /* dvh keeps BACK above Safari's bottom bar */
+  #daily .daily-hub { overflow: hidden; }
+  #daily .daily-body { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0 5px 5px 0; /* room for the plate shadows */ }
+  #daily .daily-body > * { flex: 0 0 auto; overflow: visible; }
+  #daily .daily-hub .actions { margin-top: 0; }
   .hero-card { max-height: 640px; }
   /* portrait: LEADERBOARD sits under RACE TODAY, inside the card */
   .hero > .hero-cta { margin-right: 0; margin-bottom: calc(var(--lb-h) + 6px); }
