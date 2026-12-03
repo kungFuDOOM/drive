@@ -1,45 +1,74 @@
-// Daily map `torii`: a daily-only anticlockwise road course in farm country under a big gate (original), Suzuka-flavoured: a fast first turn, three quick S-bends, the Degner pair, a long back straight, a double-apex Spoon, a flat-out 130R-style left and a final left home.
+// Daily map `torii`: an anticlockwise road course through farm country (original). Suzuka only in the rhythm:
+// a fast first corner, climbing S-bends, a pair of tighter bends, a double-apex drop and a banked left
+// to finish. The lap leaves the infield open around (55, 135), where the circuit-day wheel stands.
+// Two vermillion gates are placed over the road, at the straight and at the top of the esses.
 // control points: [x, y(elevation), z, halfWidth, runoff]
+import { pieces, sectionRun, spanOver, standsAlong, atCorner, hall } from '../../themes/dailySetpieces.js';
+
 const CP = [
-  // Gate Straight (pit straight)
-  [0, 0, 0, 10, 18], [110, 0, 0, 10, 18], [215, 0, 0, 10, 18],
-  // First Turn
-  [275, 0, -3, 8.5, 15], [320, 0, -25, 8.5, 15], [345, 1, -70, 8.5, 15],
-  // S-Bends
-  [338, 2, -125, 8.5, 15], [362, 3, -182, 8.5, 15], [334, 4, -240, 8.5, 15],
-  // Degner Pair
-  [345, 5, -300, 8.5, 15], [322, 5, -352, 8.5, 15], [270, 4, -388, 8.5, 15],
-  // Back Straight
-  [190, 4, -398, 8.5, 15], [100, 3, -400, 8.5, 15],
-  // Spoon
-  [30, 2, -392, 8.5, 15], [-12, 1, -368, 8.5, 15], [-32, 0, -325, 8.5, 15], [-34, 0, -285, 8.5, 15],
-  // Hairpin
-  [-52, 0, -245, 8.5, 15], [-95, 1, -225, 8.5, 15],
-  // Long Left
-  [-160, 1, -222, 8.5, 15], [-230, 1, -220, 8.5, 15], [-300, 1, -206, 8.5, 15], [-345, 1, -175, 8.5, 15], [-362, 0, -120, 8.5, 15], [-360, 0, -70, 8.5, 15],
-  // Final Left
-  [-335, 0, -28, 8.5, 15], [-290, 0, -5, 8.5, 15], [-272, 0, 0, 8.5, 15],
-  // (Gate Straight, before the line)
-  [-180, 0, 0, 10, 18], [-90, 0, 0, 10, 18],
+  // Gate Straight. The infield, and the wheel, lie to the left (south)
+  [0, 3, 260, 10.2, 16], [130, 3, 260, 10.2, 16], [255, 3, 260, 10.2, 16],
+  // First Turn: fast left, the climb starts at once
+  [320, 4, 246, 9, 14], [365, 6.5, 198, 8.6, 13], [378, 9, 140, 8.4, 12],
+  // S-Bends: three direction changes, still climbing
+  [338, 12, 88, 8.2, 12], [388, 15, 40, 8, 11], [342, 18, -8, 8, 11], [386, 20.5, -52, 8.2, 12],
+  // Degner Pair: tighter, at the top
+  [332, 21, -98, 7.7, 10], [268, 20.2, -128, 7.5, 9], [205, 19.2, -100, 8, 11],
+  // Back Straight, along the south, starting to fall
+  [100, 18, -108, 9.5, 16], [-10, 16.5, -100, 9.6, 16], [-120, 15, -88, 9.4, 16],
+  // Spoon: double apex, the road drops away
+  [-200, 13, -48, 8.6, 13], [-248, 10, 8, 8.4, 13], [-262, 8, 72, 8.6, 14], [-240, 6.5, 128, 8.8, 14],
+  // Long Left continues north off the spoon, then turns onto the straight once
+  [-255, 5.2, 172, 8.8, 14], [-285, 4.2, 214, 9.2, 15], [-305, 3.4, 248, 9.4, 15],
+  [-260, 3, 260, 10.2, 16], [-155, 3, 260, 10.2, 16], [-75, 3, 260, 10.2, 16],
 ];
 const M = CP.length;
+
+const VERMILION = 0xd23b2c, BLACK = 0x1a120e;
+
+function torii(solids, T, s) {
+  spanOver(solids, T, s, { post: VERMILION, beam: BLACK, lower: 1.15, lowerCol: VERMILION, lift: 8.6, bh: 0.85, bh2: 0.55, pw: 0.85, along: 0.7 });
+}
+
+function scenery(ctx) {
+  const { k, T } = pieces(ctx);
+  const wood = k.solids();
+  const straight = sectionRun(T, 'Gate Straight');
+  // the gate over the straight sits after the pit exit, so the posts are not in the pit lane
+  if (straight) torii(wood, T, Math.min(straight.s1 - 20, 210));
+  const esses = sectionRun(T, 'S-Bends');
+  if (esses) torii(wood, T, esses.s0 + 8);
+  // a shrine on the inside of the spoon, white walls and a dark roof, with a small gate of its own in front
+  atCorner(k, ctx, 'Spoon', (spot, th) => {
+    hall(wood, spot, th, { w: 16, d: 11, h: 6.5, wall: 0xf3efe6, roof: 0x2a2c30, plinth: 0xd9d3c6, band: VERMILION });
+    wood.box(spot.x, spot.y + 10.2, spot.z, 1.1, 5, 1.1, VERMILION, th);
+  }, { u: 0.62, side: 1, r: 12, kind: 'shrine', extra: 18 });
+  standsAlong(ctx, 'Spoon', { rows: 4, len: 40, every: 80 });
+  standsAlong(ctx, 'S-Bends', { rows: 3, len: 32, every: 70 });
+  wood.mesh('torii');
+}
+
 export default {
   id: 'torii',
   name: 'Torii Ring',
-  blurb: 'Anticlockwise road course: three quick S-bends, the Degner pair, a double-apex Spoon and a flat-out left to finish.',
+  blurb: 'Climbing S-bends under a vermillion gate, a double-apex Spoon and a banked left to the flag.',
   theme: 'circuitDay',
   seed: 47,
   points: CP,
+  // the long left on the west side. Negative lowers the inside (left) edge
+  banking: [
+    { a: 2.6, b: 5.4, deg: -8, ramp: 36 },
+    { a: 21.2, b: 23.2, deg: -14, ramp: 32 },
+  ],
   sections: [
-    { name: 'Gate Straight', a: 28.6, b: M + 2.6, kind: 'straight' },
-    { name: 'First Turn', a: 2.6, b: 5.6 },
-    { name: 'S-Bends', a: 5.6, b: 8.6, kind: 'flowing' },
-    { name: 'Degner Pair', a: 8.6, b: 11.6 },
-    { name: 'Back Straight', a: 11.6, b: 13.6, kind: 'straight' },
-    { name: 'Spoon', a: 13.6, b: 17.6 },
-    { name: 'Hairpin', a: 17.6, b: 19.6 },
-    { name: 'Long Left', a: 19.6, b: 25.6, kind: 'flowing' },
-    { name: 'Final Left', a: 25.6, b: 28.6 },
+    { name: 'Gate Straight', a: 22.8, b: M + 2.4, kind: 'straight' },
+    { name: 'First Turn', a: 2.4, b: 5.6 },
+    { name: 'S-Bends', a: 5.6, b: 9.6, kind: 'climb' },
+    { name: 'Degner Pair', a: 9.6, b: 12.6 },
+    { name: 'Back Straight', a: 12.6, b: 15.6, kind: 'straight' },
+    { name: 'Spoon', a: 15.6, b: 19.6, kind: 'drop' },
+    { name: 'Long Left', a: 19.6, b: 22.8, kind: 'flowing' },
   ],
   pit: { entry: -230, laneStart: -135, laneEnd: 105, exit: 190, speed: 22.5 },
+  scenery,
 };
