@@ -1,18 +1,20 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { PLAYER_AUTH_KEY, authProviders, createAccount, playerRedirect } from './account.js';
+import { PENDING_KEY, PLAYER_AUTH_KEY, authProviders, createAccount, playerRedirect } from './account.js';
 import { createProfileUi } from './profileUi.js';
 import { profileView } from './profileView.js';
 import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
 import { loadPlayer } from '../daily/identity.js';
 import { createSubmitter } from '../daily/submit.js';
-import { defaultDailySave, switchOfficial } from '../daily/progress.js';
+import { DAILY_SAVE_KEY, clearDailyData, dailyGhostId, defaultDailySave, persistDailySave, switchOfficial } from '../daily/progress.js';
+import { ghostStorageKey } from '../ghostStore.js';
 import { buildRuns, hslOf, runColor } from '../daily/replayModel.js';
 import { createReplayCars } from '../daily/replayCars.js';
 import { encodePath } from '../daily/runPath.js';
 import { PATTERN_IDS, packLivery } from '../livery.js';
 
 const DEVICE = '11111111-1111-4111-8111-111111111111', CLAIMED = '22222222-2222-4222-8222-222222222222';
+const FRESH = '33333333-3333-4333-8333-333333333333';
 const paint = { pattern: 'checker', c1: 0x112233, c2: 0xffffff, c3: 0, number: 7 };
 const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }; };
 const client = (profile, user = { email: 'a@example.com' }) => ({
@@ -21,8 +23,9 @@ const client = (profile, user = { email: 'a@example.com' }) => ({
 });
 
 describe('claiming the device id', () => {
-  it('uses the id the server answers with, keeps it across visits, and goes back on sign-out', async () => {
-    const storage = memory(), player = loadPlayer(storage, () => DEVICE);
+  it('uses the id the server answers with, keeps it across visits, and starts a new guest on sign-out', async () => {
+    let made = 0;
+    const storage = memory(), player = loadPlayer(storage, () => [DEVICE, FRESH][made++]);
     const sb = client({ player_id: CLAIMED, name: 'Ada', livery: paint });
     const onIdentity = vi.fn(), onLivery = vi.fn();
     const account = createAccount({ player, makeClient: () => sb, checkProviders: async () => ({ discord: true }), localLivery: () => null, onIdentity, onLivery });
@@ -34,8 +37,33 @@ describe('claiming the device id', () => {
     expect(loadPlayer(storage).id).toBe(CLAIMED);
     await account.signOut();
     expect(sb.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(loadPlayer(storage).id).toBe(DEVICE);
+    expect(loadPlayer(storage)).toMatchObject({ id: FRESH, name: '' });
     expect(account.state).toMatchObject({ user: null, ready: false });
+  });
+
+  it('never keeps the account’s id after sign-out, even where it was the guest id', async () => {
+    let made = 0;
+    const player = loadPlayer(memory(), () => [DEVICE, FRESH][made++]);
+    const account = createAccount({ player, makeClient: () => client({ player_id: DEVICE, name: 'Ada' }), checkProviders: async () => ({}) });
+    await account.load();
+    await account.signOut();
+    expect(player).toMatchObject({ id: FRESH, name: '' });
+  });
+
+  it('clears the daily data on sign-out and nothing else', async () => {
+    const m = new Map();
+    const storage = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } };
+    const keep = ['drive-save-v1', 'drive-career-v1', 'drive-garage-v1', ghostStorageKey('citadel', 'gp')];
+    for (const key of [...keep, ghostStorageKey(dailyGhostId('2026-11-27'), 'gp'), ghostStorageKey(dailyGhostId('2026-11-28'), 'gp')]) m.set(key, '{}');
+    const save = defaultDailySave();
+    save.bests['2026-11-27'] = { time: 80 };
+    save.officialBy[CLAIMED] = { '2026-11-27': {} };
+    persistDailySave(storage, save);
+    expect(m.has(DAILY_SAVE_KEY)).toBe(true);
+    const account = createAccount({ player: loadPlayer(memory()), makeClient: () => client(null, null), onSignedOut: () => clearDailyData(storage, save) });
+    await account.signOut();
+    expect([...m.keys()].sort()).toEqual(keep.sort());
+    expect(save).toEqual(defaultDailySave());
   });
 
   it('stays on the device id signed out, anonymous, or when the claim fails', async () => {
@@ -66,7 +94,7 @@ describe('claiming the device id', () => {
   });
 });
 
-const profileScreen = (options) => {
+const profileScreen = (options, extra = {}) => {
   const els = new Map();
   const $ = (id) => {
     if (!els.has(id)) {
@@ -79,7 +107,7 @@ const profileScreen = (options) => {
   globalThis.document ??= { activeElement: null };
   const player = loadPlayer(memory(), () => DEVICE);
   const account = createAccount({ player, ...options });
-  const ui = createProfileUi({ $, account, player, getSave: defaultDailySave, getTeam: () => ({ c1: 0, c2: 0, livery: paint }), today: () => '2026-11-27' });
+  const ui = createProfileUi({ $, account, player, getSave: defaultDailySave, getTeam: () => ({ c1: 0, c2: 0, livery: paint }), today: () => '2026-11-27', ...extra });
   return { account, $, shown: (id = 'profileDiscord') => { ui.render(); return !$(id).classList.contains('hidden'); } };
 };
 
@@ -200,6 +228,56 @@ describe('email link and X', () => {
     expect(shown('profileX')).toBe(true);
     $('profileX').on.click();
     await vi.waitFor(() => expect(sb.auth.signInWithOAuth).toHaveBeenCalledWith({ provider: 'x', options: { redirectTo: 'https://drivegp.xyz/' } }));
+  });
+});
+
+describe('email code and bot check', () => {
+  const sbWith = () => {
+    let user = null;
+    const sb = client({ player_id: CLAIMED }, null);
+    sb.auth.getSession = async () => ({ data: { session: user && { user } } });
+    sb.auth.signInWithOtp = vi.fn(async () => ({ error: null }));
+    sb.auth.verifyOtp = vi.fn(async ({ token }) => (token === '12345678' ? (user = { email: 'a@example.com' }, { error: null }) : { error: { status: 403, message: 'Token has expired or is invalid' } }));
+    return sb;
+  };
+  const store = () => { const s = memory(), m = new Set(); return { ...s, setItem: (k, v) => { m.add(k); s.setItem(k, v); }, removeItem: (k) => { m.delete(k); s.setItem(k, null); }, has: (k) => m.has(k) }; };
+
+  it('signs in with the typed code, after a reload too', async () => {
+    const sb = sbWith(), storage = store();
+    const options = { makeClient: () => sb, checkProviders: async () => ({ email: true }), storage };
+    const first = profileScreen(options);
+    await first.account.init();
+    await first.account.sendLink('a@example.com');
+    const { account, shown } = profileScreen(options); // the page was reloaded
+    expect(shown('profileSent')).toBe(true);
+    await account.verifyCode('123');
+    expect(sb.auth.verifyOtp).not.toHaveBeenCalled();
+    await account.verifyCode('000000');
+    expect(account.state.error).toMatch(/wrong or has expired/);
+    await account.verifyCode(' 1234 5678 ');
+    expect(sb.auth.verifyOtp).toHaveBeenLastCalledWith({ email: 'a@example.com', token: '12345678', type: 'email' });
+    expect(account.state).toMatchObject({ ready: true, sentTo: '', error: '' });
+    expect(storage.has(PENDING_KEY)).toBe(false);
+  });
+
+  it('needs a passed bot check when a key is set, and uses each token once', async () => {
+    const sb = sbWith(), reset = vi.fn();
+    let token = '';
+    const mount = vi.fn(() => Object.assign(() => token, { reset }));
+    const { account, shown, $ } = profileScreen({ makeClient: () => sb, checkProviders: async () => ({ email: true }) }, { captchaKey: 'site', mount });
+    expect(shown('profileEmailForm')).toBe(false);
+    expect(mount).not.toHaveBeenCalled(); // no script until the form is shown
+    await account.init();
+    expect(shown('profileEmailForm')).toBe(true);
+    $('profileEmail').value = 'a@example.com';
+    await $('profileEmailForm').on.submit({ preventDefault() {} });
+    expect(account.state.error).toBe('Complete the bot check first.');
+    expect(sb.auth.signInWithOtp).not.toHaveBeenCalled();
+    token = 't1';
+    await $('profileEmailForm').on.submit({ preventDefault() {} });
+    expect(sb.auth.signInWithOtp.mock.calls[0][0].options.captchaToken).toBe('t1');
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(mount).toHaveBeenCalledTimes(1);
   });
 });
 

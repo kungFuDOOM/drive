@@ -22,7 +22,7 @@ export function persistDailySave(storage, save) {
 
 /**
  * The player id changed (sign-in or sign-out). `official` says what the server holds for ONE id, so it is set aside
- * under the old id and the new id's is brought back. Bests and the streak belong to the device and stay.
+ * under the old id and the new id's is brought back. Bests and the streak stay (signing out clears them: clearDailyData).
  */
 export function switchOfficial(save, fromId, toId) {
   if (fromId === toId) return;
@@ -30,6 +30,20 @@ export function switchOfficial(save, fromId, toId) {
   by[fromId] = save.official;
   save.official = by[toId] || {};
   delete by[toId];
+}
+
+/**
+ * Sign-out: forget this device's daily bests, server times, unsent lap, streak and daily ghosts, which are the
+ * account's. Time Trial, career and settings saves are left alone. `save` (the live object) is emptied in place.
+ */
+export function clearDailyData(storage, save) {
+  Object.assign(save, defaultDailySave());
+  const prefix = ghostStorageKey('daily', '');
+  try {
+    const keys = [DAILY_SAVE_KEY];
+    for (let i = 0; i < storage.length; i++) if (storage.key(i)?.startsWith(prefix)) keys.push(storage.key(i));
+    for (const key of keys) storage.removeItem(key);
+  } catch { /* storage unavailable */ }
 }
 
 /** { time, sectors } for a day, or null. */

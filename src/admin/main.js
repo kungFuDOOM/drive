@@ -9,7 +9,7 @@ import { ADMIN_AUTH_KEY } from '../daily/adminSession.js';
 import { addDays, dayId } from '../daily/date.js';
 import { esc } from '../html.js';
 import { adminGate, adminRedirect, clearPending, readPending, savePending, sendLink, verifyCode } from './auth.js';
-import { TURNSTILE_KEY, mountCaptcha } from './captcha.js';
+import { TURNSTILE_KEY, mountCaptcha } from '../captcha.js';
 import { scheduleAhead, trackList } from './trackList.js';
 import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
 import { openVideoDialog } from './videoUi.js';
@@ -24,7 +24,7 @@ function signIn() {
   shell(`<form data-form><p>Admins only. Enter your email and we'll send you a sign-in code and link.</p>
     <input type="email" name="email" required autocomplete="email" aria-label="Email"> <button class="btn" type="submit">Send email</button>
     <div data-captcha></div><p class="note" data-msg role="status"></p></form>
-    <form data-code-form hidden><p><label for="code">Enter the 6-digit code from the email</label></p>
+    <form data-code-form hidden><p><label for="code">Enter the code from the email</label></p>
     <input id="code" name="code" required inputmode="numeric" autocomplete="one-time-code"> <button class="btn" type="submit">Sign in</button>
     <p class="note" data-code-msg role="status"></p></form>`);
   const form = root.querySelector('[data-form]'), msg = root.querySelector('[data-msg]');

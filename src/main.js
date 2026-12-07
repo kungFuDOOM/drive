@@ -45,7 +45,7 @@ import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
 import { dailyTracks } from './tracks/daily/index.js';
 import { createOfficialRuns, getOfficial, lapCounts } from './daily/official.js';
 import { DAILY_RULES, applyTwist } from './daily/rules.js';
-import { loadDailySave, persistDailySave, switchOfficial, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
+import { loadDailySave, persistDailySave, switchOfficial, clearDailyData, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
 import { lapRows, officialView, runSummary, twistLabel } from './daily/view.js';
 import { createDailyApi } from './daily/api.js';
 import { loadPlayer } from './daily/identity.js';
@@ -1081,6 +1081,13 @@ const account = createAccount({
   redirectTo: playerRedirect(location),
   localLivery: () => (career || store?.getItem(GARAGE_KEY) ? carLivery() : null), // an untouched car is not a choice
   onLivery: applyProfileLivery,
+  storage: store,
+  onSignedOut: () => {
+    clearDailyData(store, dailySave);
+    for (const key of Object.keys(ghosts)) if (key.startsWith('daily:')) delete ghosts[key];
+    dailyUi.forgetBoard();
+    dailyUi.refreshBoard();
+  },
   onIdentity: (previousId) => {
     switchOfficial(dailySave, previousId, dailyPlayer.id);
     persistDailySave(store, dailySave);

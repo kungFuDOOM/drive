@@ -4,6 +4,12 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
 <meta name="theme-color" content="#101820" />
+<!-- Add to Home Screen opens the game as its own app (manifest: public/drivegp.webmanifest). -->
+<link rel="manifest" href="/drivegp.webmanifest" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="DriveGP" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <title>DriveGP</title>
 <meta name="description" content="DriveGP: a fast arcade racing game that runs right in your browser." />
 <link rel="canonical" href="https://drivegp.xyz/" />
@@ -456,12 +462,15 @@
           <button type="button" class="btn nav hidden" id="profileX">SIGN IN WITH X</button>
           <form class="profile-email hidden" id="profileEmailForm" novalidate>
             <label class="daily-name"><span>EMAIL</span><input id="profileEmail" type="email" maxlength="254" placeholder="you@example.com" autocomplete="email" autocapitalize="off" spellcheck="false" enterkeyhint="send" /></label>
-            <button type="submit" class="btn nav" id="profileSend">SEND SIGN-IN LINK</button>
+            <div id="profileCaptcha"></div>
+            <button type="submit" class="btn nav" id="profileSend">SEND SIGN-IN EMAIL</button>
           </form>
-          <div class="profile-email hidden" id="profileSent">
+          <form class="profile-email hidden" id="profileSent" novalidate>
             <p class="daily-note" id="profileSentText" role="status"></p>
+            <label class="daily-name"><span>CODE</span><input id="profileCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" enterkeyhint="go" /></label>
+            <button type="submit" class="btn nav" id="profileVerify">SIGN IN</button>
             <button type="button" class="btn nav" id="profileResend">USE ANOTHER EMAIL</button>
-          </div>
+          </form>
           <p class="daily-note hidden" id="profileHint">Optional. Keeps your daily history and car on any device.</p>
           <button type="button" class="btn nav hidden" id="profileSignOut">SIGN OUT</button>
           <p class="daily-note" id="profileMsg" role="alert"></p>
