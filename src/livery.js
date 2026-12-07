@@ -2,7 +2,11 @@
 // Pattern presets are original designs (no real team liveries).
 import { isProfane } from './profanity.js';
 
-/** Livery pattern presets shown in the editor. `style` is the body-builder style in cars.js. */
+/**
+ * Livery pattern presets shown in the editor. `style` is the body-builder style in cars.js.
+ * `legacy` (newer patterns only) is the original pattern sent in its place on the wire, with the real id in `p2`:
+ * a database or tab that predates the newer ones keeps the colours and a close design instead of dropping the livery.
+ */
 export const PATTERNS = [
   { id: 'stripes', name: 'STRIPES', style: 'stripe' },
   { id: 'chevrons', name: 'CHEVRONS', style: 'chevron' },
@@ -11,9 +15,66 @@ export const PATTERNS = [
   { id: 'flash', name: 'FLASH', style: 'flash' },
   { id: 'hoops', name: 'HOOPS', style: 'hoop' },
   { id: 'checker', name: 'CHECKER', style: 'checker' },
+  { id: 'pinstripe', name: 'PINSTRIPE', style: 'pin', legacy: 'stripes' },
+  { id: 'halves', name: 'HALVES', style: 'halves', legacy: 'split' },
+  { id: 'sash', name: 'SASH', style: 'sash', legacy: 'flash' },
+  { id: 'dart', name: 'DART', style: 'dart', legacy: 'chevrons' },
+  { id: 'blocks', name: 'BLOCKS', style: 'blocks', legacy: 'checker' },
+  { id: 'tips', name: 'TIPS', style: 'tips', legacy: 'hoops' },
 ];
 export const PATTERN_IDS = PATTERNS.map((p) => p.id);
+export const LEGACY_PATTERN_IDS = PATTERNS.filter((p) => !p.legacy).map((p) => p.id);
 export const patternStyle = (id) => (PATTERNS.find((p) => p.id === id) || PATTERNS[0]).style;
+
+// ---- cosmetic options. The first entry of each list is the default and is never stored.
+// The same lists are in drive.clean_livery (supabase/migrations); liverySql.test.js fails if they drift.
+export const FINISHES = [['gloss', 'GLOSS'], ['matte', 'MATTE'], ['metallic', 'METALLIC'], ['chrome', 'CHROME'], ['carbon', 'CARBON']];
+export const HELMETS = [['classic', 'PLAIN'], ['stripe', 'STRIPE'], ['band', 'BAND'], ['split', 'SPLIT'], ['star', 'STAR'], ['flame', 'FLAME']];
+export const PLATES = [['square', 'SQUARE'], ['round', 'ROUND'], ['slant', 'SLANT'], ['bare', 'BARE']];
+/** Preset stickers (original, made-up designs). '' = none. Ids are short: they are stored with every lap. */
+export const DECALS = [['', 'NONE'], ['flame', 'FLAMES'], ['star', 'STAR'], ['stars', 'STARS'], ['bolt', 'BOLT'], ['chek', 'CHEQUER'], ['tri', 'FLAG'], ['isle', 'ISLE FLAG'], ['n7', 'LUCKY 7'], ['n13', '13'], ['zoop', 'ZOOP'], ['blip', 'BLIP'], ['moxo', 'MOXO']];
+export const DECAL_SLOTS = [['side', 'SIDEPOD'], ['nose', 'NOSE'], ['wing', 'REAR WING'], ['cover', 'ENGINE COVER']];
+/** Body add-ons. Looks only: nothing here reaches physics, collision or timing. */
+export const KIT_PARTS = [
+  ['wing', 'REAR WING', [['std', 'STANDARD'], ['big', 'BIG'], ['swan', 'SWAN NECK'], ['twin', 'TWIN PLANE']]],
+  ['nose', 'NOSE', [['std', 'STANDARD'], ['wide', 'WIDE'], ['dart', 'NEEDLE']]],
+  ['fin', 'FIN', [['std', 'STANDARD'], ['shark', 'SHARK'], ['none', 'NONE']]],
+  ['pod', 'SIDEPODS', [['std', 'STANDARD'], ['wing', 'WINGLETS'], ['vane', 'VANES']]],
+];
+const ids = (list) => list.map((e) => e[0]);
+export const FINISH_IDS = ids(FINISHES), HELMET_IDS = ids(HELMETS), PLATE_IDS = ids(PLATES), DECAL_IDS = ids(DECALS);
+const ENUMS = { fin: FINISH_IDS, helmet: HELMET_IDS, plate: PLATE_IDS };
+const COLOR_KEYS = ['rim', 'tw', 'h1', 'h2']; // rim / tyre-stripe / helmet colours; absent = automatic
+/** Every optional cosmetic key of a livery. */
+export const EXTRA_KEYS = ['fin', 'rim', 'tw', 'helmet', 'h1', 'h2', 'plate', 'dc', 'kit'];
+
+/** "side.nose.wing.cover" -> { side, nose, wing, cover }; unknown ids become ''. */
+export function parseDecals(dc) {
+  const p = typeof dc === 'string' ? dc.split('.') : [];
+  return Object.fromEntries(DECAL_SLOTS.map(([slot], i) => [slot, DECAL_IDS.includes(p[i]) ? p[i] : '']));
+}
+export const formatDecals = (o) => DECAL_SLOTS.map(([slot]) => (DECAL_IDS.includes(o?.[slot]) ? o[slot] : '')).join('.');
+/** "wing.nose.fin.pod" -> { wing, nose, fin, pod }; unknown ids become 'std'. */
+export function parseKit(kit) {
+  const p = typeof kit === 'string' ? kit.split('.') : [];
+  return Object.fromEntries(KIT_PARTS.map(([key, , list], i) => [key, ids(list).includes(p[i]) ? p[i] : 'std']));
+}
+export const formatKit = (o) => KIT_PARTS.map(([key, , list]) => (ids(list).includes(o?.[key]) ? o[key] : 'std')).join('.');
+
+/** The valid, non-default cosmetic fields of l (colours as integers). Anything else is left out. */
+export function extrasOf(l) {
+  const o = l && typeof l === 'object' ? l : {}, out = {};
+  for (const k of EXTRA_KEYS) {
+    const v = o[k];
+    if (COLOR_KEYS.includes(k)) { const c = sanitizeColor(v, null); if (c !== null) out[k] = c; }
+    else if (k === 'dc') { const d = formatDecals(parseDecals(v)); if (d !== '...') out.dc = d; }
+    else if (k === 'kit') { const s = formatKit(parseKit(v)); if (s !== 'std.std.std.std') out.kit = s; }
+    else if (ENUMS[k].includes(v) && v !== ENUMS[k][0]) out[k] = v;
+  }
+  return out;
+}
+/** The pattern a stored livery means: `p2` (a newer pattern) wins over its stand-in. */
+const patternOf = (o) => (PATTERN_IDS.includes(o?.p2) ? o.p2 : o?.pattern);
 
 export const NAME_MIN = 3, NAME_MAX = 18, TAG_MIN = 2, TAG_MAX = 3, NUMBER_MIN = 1, NUMBER_MAX = 99;
 /** Colour swatches offered in the editor (any #rrggbb from the colour input is also accepted). */
@@ -76,24 +137,42 @@ export function defaultLivery() {
 }
 /** Validate a stored/edited livery; every field falls back independently. */
 export function sanitizeLivery(l) {
-  const d = defaultLivery(), o = l && typeof l === 'object' ? l : {};
+  const d = defaultLivery(), o = l && typeof l === 'object' ? l : {}, pattern = patternOf(o);
   return {
-    pattern: PATTERN_IDS.includes(o.pattern) ? o.pattern : d.pattern,
+    pattern: PATTERN_IDS.includes(pattern) ? pattern : d.pattern,
     c1: sanitizeColor(o.c1, d.c1), c2: sanitizeColor(o.c2, d.c2), c3: sanitizeColor(o.c3, d.c3),
     number: sanitizeNumber(o.number, d.number),
+    ...extrasOf(o),
   };
 }
 /**
- * A livery as it is sent and stored: { pattern, c1, c2, c3?, number? } with integer colours, or null for junk.
- * Unlike sanitizeLivery it invents nothing. Same rules as drive.clean_livery in the database.
+ * A livery as it is sent and stored: { pattern, c1, c2, c3?, number? } with integer colours, plus (version 2) the
+ * cosmetic keys that differ from the default, or null for junk. Unlike sanitizeLivery it invents nothing.
+ * Same rules as drive.clean_livery in the database. Safe to call on its own output.
  */
 export function packLivery(l) {
   const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
-  if (!l || typeof l !== 'object' || !PATTERN_IDS.includes(l.pattern) || !int(l.c1, 0, 0xffffff) || !int(l.c2, 0, 0xffffff)) return null;
-  const out = { pattern: l.pattern, c1: l.c1, c2: l.c2 };
+  if (!l || typeof l !== 'object') return null;
+  const preset = PATTERNS.find((p) => p.id === patternOf(l));
+  if (!preset || !int(l.c1, 0, 0xffffff) || !int(l.c2, 0, 0xffffff)) return null;
+  const out = { pattern: preset.legacy || preset.id, c1: l.c1, c2: l.c2 };
   if (int(l.c3, 0, 0xffffff)) out.c3 = l.c3;
   if (int(l.number, NUMBER_MIN, NUMBER_MAX)) out.number = l.number;
+  if (preset.legacy) out.p2 = preset.id;
+  // stored colours are integers only, like c1..c3
+  Object.assign(out, extrasOf(Object.fromEntries(Object.entries(l).filter(([k, v]) => !COLOR_KEYS.includes(k) || int(v, 0, 0xffffff)))));
+  if (l.v === 2 || preset.legacy || EXTRA_KEYS.some((k) => k in out)) out.v = 2;
   return out;
+}
+/**
+ * A stored livery laid over the one on this device. A version 2 livery says everything about the car, so local
+ * extras it does not name go back to default; an older one only knows pattern, colours and number.
+ */
+export function mergeLivery(local, stored) {
+  const base = { ...(local || {}) };
+  if (stored?.v === 2) for (const k of EXTRA_KEYS) delete base[k];
+  const { v, p2, ...rest } = stored || {};
+  return { ...base, ...rest, ...(stored ? { pattern: patternOf(stored) } : {}) };
 }
 /** Custom team: { name, tag, livery }. Invalid names fall back to the given default name. */
 export function sanitizeTeam(t, fallbackName = 'Privateer Racing') {
@@ -104,13 +183,13 @@ export function sanitizeTeam(t, fallbackName = 'Privateer Racing') {
 /** Team object as used by the race / car builder ({ name, tag, c1, c2, livery:{pattern, c3, number} }). */
 export function teamFromCustom(t) {
   const s = sanitizeTeam(t), l = s.livery;
-  return { name: s.name, tag: s.tag, c1: l.c1, c2: l.c2, custom: true, livery: { pattern: l.pattern, c3: l.c3, number: l.number } };
+  return { name: s.name, tag: s.tag, c1: l.c1, c2: l.c2, custom: true, livery: { pattern: l.pattern, c3: l.c3, number: l.number, ...extrasOf(l) } };
 }
 
 const DEFAULT_DRIVER = 'Casey Morrow';
 
 /**
- * Editor snapshot: { driver, name, tag, pattern, c1, c2, c3, number }.
+ * Editor snapshot: { driver, name, tag, pattern, c1, c2, c3, number, ...cosmetic extras }.
  * Accepts a previous snapshot, a garage ({ driver, team }) or a partial team.
  */
 export function createEditor(src) {
@@ -122,14 +201,15 @@ export function createEditor(src) {
     name: o.name ?? fromTeam?.name,
     tag: o.tag ?? fromTeam?.tag,
     livery: {
-      pattern: o.pattern ?? liv.pattern,
+      ...extrasOf({ ...liv, ...o }),
+      pattern: o.pattern ?? patternOf(liv),
       c1: o.c1 ?? liv.c1, c2: o.c2 ?? liv.c2, c3: o.c3 ?? liv.c3,
       number,
     },
   });
   const driverRaw = typeof o.driver === 'string' ? o.driver : (o.driver?.name ?? o.driverName ?? '');
   const driver = sanitizeName(driverRaw) || DEFAULT_DRIVER;
-  return { driver, name: team.name, tag: team.tag, pattern: team.livery.pattern, c1: team.livery.c1, c2: team.livery.c2, c3: team.livery.c3, number: team.livery.number };
+  return { driver, name: team.name, tag: team.tag, ...team.livery };
 }
 
 /**
@@ -139,7 +219,16 @@ export function createEditor(src) {
 export function editEditor(state, patch = {}) {
   const s = createEditor(state);
   const p = patch && typeof patch === 'object' ? patch : {};
+  // cosmetic extras: null or the default clears the field, an invalid value leaves it as it was
+  const extras = extrasOf(s);
+  for (const k of EXTRA_KEYS) {
+    if (p[k] === undefined) continue;
+    const next = extrasOf({ [k]: p[k] })[k];
+    if (next !== undefined) extras[k] = next;
+    else if (p[k] === null || p[k] === '' || p[k] === ENUMS[k]?.[0] || p[k] === '...' || p[k] === 'std.std.std.std') delete extras[k];
+  }
   return createEditor({
+    ...extras,
     driver: p.driver === undefined ? s.driver : (sanitizeName(p.driver) || s.driver),
     name: p.name === undefined ? s.name : (sanitizeName(p.name) || s.name),
     // a new valid name re-derives the tag; an explicit tag (or an invalid name) keeps the previous one
@@ -155,5 +244,6 @@ export function editEditor(state, patch = {}) {
 /** Team builder input for the current editor snapshot (what the 3D preview and the race use). */
 export function editorTeam(state) {
   const e = createEditor(state);
-  return teamFromCustom({ name: e.name, tag: e.tag, livery: { pattern: e.pattern, c1: e.c1, c2: e.c2, c3: e.c3, number: e.number } });
+  const { driver, name, tag, ...livery } = e;
+  return teamFromCustom({ name, tag, livery });
 }
