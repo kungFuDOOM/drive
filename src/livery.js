@@ -166,6 +166,8 @@ export function packLivery(l) {
   if (l.v === 2 || preset.legacy || EXTRA_KEYS.some((k) => k in out)) out.v = 2;
   return out;
 }
+/** The livery a car built from `team` wears, in its stored form (null for a team without one). */
+export const teamLivery = (team) => packLivery({ ...team?.livery, c1: team?.c1, c2: team?.c2, v: 2 });
 /**
  * A stored livery laid over the one on this device. A version 2 livery says everything about the car, so local
  * extras it does not name go back to default; an older one only knows pattern, colours and number.

@@ -22,7 +22,7 @@ import { QualityGovernor } from './quality.js';
 import { clamp, wrapAngle, CLASSES } from './physics.js';
 import { DIFFICULTY, loadSave, persist, isUnlocked, lockMessage, goalFor, evaluateGoal, recordLap, recordRace, timerSeed, getBest, getTrackBest, recordTrackLap, unlockClass } from './progress.js';
 import { esc } from './html.js';
-import { loadGhost as readGhost, saveGhost as writeGhost } from './ghostStore.js';
+import { loadGhost as readGhost, saveGhost as writeGhost, withLivery, ghostTeam } from './ghostStore.js';
 import { liveBoardHtml, resultsTableRows, championMessage } from './liveBoard.js';
 import { formatTime, formatDelta, currentLapTime, liveSector, sampleGhost } from './timing.js';
 import {
@@ -31,7 +31,7 @@ import {
   careerClass, speedwayPtsNeeded, speedwayOfferEligible, speedwayMissMessage, SPEEDWAY_OFFER_POINTS, SPEEDWAY_RECRUITER,
   acceptSpeedwayOffer, declineSpeedwayOffer,
 } from './career.js';
-import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue, packLivery, mergeLivery,
+import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue, packLivery, teamLivery, mergeLivery,
   FINISHES, HELMETS, PLATES, DECALS, DECAL_SLOTS, KIT_PARTS, FINISH_IDS, HELMET_IDS, PLATE_IDS, parseDecals, formatDecals, parseKit, formatKit } from './livery.js';
 import { createAccount, playerRedirect, signInPending } from './account/account.js';
 import { createProfileUi } from './account/profileUi.js';
@@ -195,8 +195,7 @@ function currentTeam() {
 }
 /** The livery on the player's car right now, as it is stored with a daily lap and the profile. */
 function carLivery() {
-  const t = currentTeam();
-  return packLivery({ ...t.livery, c1: t.c1, c2: t.c2, v: 2 });
+  return teamLivery(currentTeam());
 }
 const SCREEN_IDS = ['menu', 'results', 'pause', 'daily', 'leaderboard', 'career', 'standings', 'upgrades', 'editor', 'recruit', 'replay', 'profile'];
 function hideScreens() {
@@ -239,6 +238,11 @@ function focusCareerCircuit() {
   const id = backdropTrackId(career);
   if (id) setTrack(id, false);
 }
+function buildGhostMesh() {
+  if (ghostMesh) { scene.remove(ghostMesh.group); disposeCar(ghostMesh); }
+  ghostMesh = makeCar(opts.cls, ghostTeam(ghost, race.player.team), false, true, race.player.teamIndex);
+  ghostMesh.group.visible = false; scene.add(ghostMesh.group);
+}
 function startRace(o = {}) {
   voice.stopAll(); director.stop(); voiceQueue.clear();
   cancelIntro();
@@ -270,7 +274,7 @@ function startRace(o = {}) {
   applyGuide();
   theme.setCars(meshes);
   ghost = race.solo && !daily && !test ? readGhost(store, ghosts, ghostTrackId(), opts.cls) : null; // daily races show no ghost car
-  if (ghost) { ghostMesh = makeCar(opts.cls, race.player.team, false, true, race.player.teamIndex); ghostMesh.group.visible = false; scene.add(ghostMesh.group); }
+  if (ghost) buildGhostMesh();
   goal = sessionKind === 'career' ? { kind: 'pos', target: 10, text: track.name } : daily || test ? null : goalFor(opts, save);
   state = 'racing'; finishedShown = false; careerApplied = false; lastSect = -1; lastLights = -1; fovKick = 0; fxSpeed = 0; popTimer = 0;
   for (const id of ['banner', 'flag']) $(id).classList.remove('on'); $('posPop').classList.remove('on');
@@ -1520,7 +1524,11 @@ function handleEvents() {
         persist(store, save);
       }
       if (rec) p.recordSet = true;
-      if (e.ghost && rec) { writeGhost(store, ghosts, ghostTrackId(), race.cls.id, e.ghost); if (race.solo && sessionKind !== 'daily') ghost = e.ghost; }
+      if (e.ghost && rec) {
+        const lap = withLivery(e.ghost, p.team);
+        writeGhost(store, ghosts, ghostTrackId(), race.cls.id, lap);
+        if (race.solo && sessionKind !== 'daily') { ghost = lap; if (ghostMesh) buildGhostMesh(); } // the beaten ghost may have worn another livery
+      }
       if (sessionKind === 'daily') { // only a lap that betters the day's best is sent
         const hadBest = !!getOfficial(dailySave, dailyRun.dayId);
         const entry = officialRuns.claim(dailyRun, e.time, e.ghost, startedAt);
