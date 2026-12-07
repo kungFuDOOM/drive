@@ -68,8 +68,9 @@ export function createOfficialRuns({ save, persist, api, submitter, playerId }) 
       syncing ||= (async () => {
         await submitter.settled();
         if (getOfficial(save, todayId)?.status !== 'pending') return;
-        const board = await api.leaderboard(todayId, who(), 1);
-        if (!board.ok) return;
+        const asked = who();
+        const board = await api.leaderboard(todayId, asked, 1);
+        if (!board.ok || who() !== asked) return; // signed in or out meanwhile: that record is not this player's
         this.board(todayId, board);
         const rec = getOfficial(save, todayId);
         if (rec.status === 'pending' && rec.run) await submitter.resend(rec.run).done;

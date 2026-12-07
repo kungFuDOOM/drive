@@ -3,21 +3,26 @@ import { esc } from '../html.js';
 import { hexStr, PATTERNS } from '../livery.js';
 import { DEFAULT_NAME, NAME_BAD_CHARS, publicName } from '../daily/identity.js';
 import { profileView } from './profileView.js';
+import { TURNSTILE_KEY, mountCaptcha } from '../captcha.js';
 
 /** getTeam(): the player's current race team. onName(): the name was changed here. today(): today's day id. */
-export function createProfileUi({ $, account, player, getSave, getTeam, today, onName, onCar }) {
-  let history = null, ask = 0;
+export function createProfileUi({ $, account, player, getSave, getTeam, today, onName, onCar, captchaKey = TURNSTILE_KEY, mount = mountCaptcha }) {
+  let history = null, ask = 0, captcha = null;
 
   function render() {
-    const { discord, x, email, sentTo, sending, user, ready, error } = account.state;
+    const { discord, x, email, sentTo, sending, verifying, user, ready, error } = account.state;
     $('profileWho').textContent = user ? `Signed in${user.email ? ` as ${user.email}` : ''}` : 'Playing as a guest. Saved on this device.';
     $('profileMsg').textContent = error;
     $('profileDiscord').classList.toggle('hidden', !discord || !!user);
     $('profileX').classList.toggle('hidden', !x || !!user);
     $('profileEmailForm').classList.toggle('hidden', !email || !!sentTo || !!user);
     $('profileSend').disabled = sending;
+    // the bot check's script is fetched the first time the email form is on screen, never with the game
+    if (captchaKey && !captcha && email && !sentTo && !user) captcha = mount($('profileCaptcha'), captchaKey, () => { captcha = null; });
     $('profileSent').classList.toggle('hidden', !sentTo || !!user);
-    $('profileSentText').textContent = sentTo ? `Check your email. We sent a sign-in link to ${sentTo}. Open it in this browser.` : '';
+    $('profileSentText').textContent = sentTo ? `Check your email. Enter the code from the email, or open the link in this browser. Sent to ${sentTo}.` : '';
+    $('profileVerify').disabled = verifying;
+    if (!sentTo) $('profileCode').value = '';
     $('profileSignOut').classList.toggle('hidden', !user);
     $('profileHint').classList.toggle('hidden', !(discord || x || email) || !!user);
 
@@ -61,7 +66,14 @@ export function createProfileUi({ $, account, player, getSave, getTeam, today, o
   $('profileCar').addEventListener('click', onCar);
   $('profileDiscord').addEventListener('click', () => account.signIn('discord'));
   $('profileX').addEventListener('click', () => account.signIn('x'));
-  $('profileEmailForm').addEventListener('submit', (e) => { e.preventDefault(); account.sendLink($('profileEmail').value); });
+  $('profileEmailForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const token = captchaKey ? captcha?.() ?? '' : null;
+    await account.sendLink($('profileEmail').value, token);
+    if (token) captcha?.reset(); // single use
+  });
+  $('profileSent').addEventListener('submit', (e) => { e.preventDefault(); account.verifyCode($('profileCode').value); });
+  $('profileCode').addEventListener('keydown', (e) => { if (e.key === 'Escape') e.target.blur(); });
   $('profileEmail').addEventListener('keydown', (e) => { if (e.key === 'Escape') e.target.blur(); });
   $('profileResend').addEventListener('click', () => account.changeEmail());
   $('profileSignOut').addEventListener('click', async () => { await account.signOut(); history = null; render(); });

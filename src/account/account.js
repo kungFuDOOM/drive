@@ -2,8 +2,10 @@
 // on this device's own id. `sb` is a supabase-js client (a mock in tests); the database decides who owns what.
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../supabaseConfig.js';
 import { packLivery } from '../livery.js';
+import { clearPending, readPending, savePending } from '../pending.js';
 
 export const PLAYER_AUTH_KEY = 'drive.player.auth'; // supabase-js storage key, apart from the admin's and every save
+export const PENDING_KEY = 'drive.player.pending';
 const PROVIDER_OFF = /provider is not enabled|unsupported provider/i;
 
 /** Every sign-in always returns to the live game, except when working locally. */
@@ -40,11 +42,19 @@ export async function authProviders({ fetch: send = (...a) => globalThis.fetch(.
 /** What to tell the player when a sign-in link was not sent. */
 function linkError({ status, code = '', message = '', name = '' }) {
   if (status === 429 || /rate.?limit|security purposes/i.test(`${code} ${message}`)) return 'Too many sign-in emails. Wait a bit, then try again.';
+  if (/captcha/i.test(`${code} ${message}`)) return 'The bot check failed. Try it again.';
   if (code === 'email_address_invalid' || /invalid.*email|email.*invalid|validate email/i.test(message)) return BAD_EMAIL;
   if (name === 'AuthRetryableFetchError' || status === 0) return 'Could not reach the sign-in service. Check your connection and try again.';
   return 'The sign-in link could not be sent. Try again later.';
 }
 const BAD_EMAIL = 'Enter a valid email address.';
+
+/** What to tell the player when a typed code did not sign them in. */
+function codeError({ status, name = '', message = '' }) {
+  if (status === 429 || /rate.?limit/i.test(message)) return 'Too many tries. Wait a bit, then try again.';
+  if (name === 'AuthRetryableFetchError' || status === 0) return 'Could not reach the sign-in service. Check your connection and try again.';
+  return 'That code is wrong or has expired. Check it, or send a new email.';
+}
 
 /** Does this page load need the auth library: a saved sign-in, or a return from signing in? */
 export function signInPending(storage, { search = '', hash = '' } = {}) {
@@ -64,12 +74,12 @@ export async function makePlayerClient() {
 /**
  * player: from loadPlayer. localLivery(): this device's own customization, or null if the car was never customized.
  * onIdentity(previousId): the player id changed. onLivery(livery): the profile's livery should be on the car.
- * onChange(): `state` changed.
+ * onChange(): `state` changed. onSignedOut(): the player signed out here. storage: keeps the address awaiting a code.
  */
-export function createAccount({ player, makeClient = makePlayerClient, checkProviders = authProviders, redirectTo, localLivery = () => null, onIdentity = () => {}, onLivery = () => {}, onChange = () => {} }) {
-  // discord, x, email: offered. sentTo: where a sign-in link has just gone. user: { email } while signed in.
+export function createAccount({ player, makeClient = makePlayerClient, checkProviders = authProviders, redirectTo, localLivery = () => null, onIdentity = () => {}, onLivery = () => {}, onChange = () => {}, onSignedOut = () => {}, storage = null }) {
+  // discord, x, email: offered. sentTo: where a sign-in email has just gone. user: { email } while signed in.
   // ready: the profile is loaded (the claimed id is in use).
-  const state = { ...NO_PROVIDERS, sentTo: '', sending: false, user: null, ready: false, error: '' };
+  const state = { ...NO_PROVIDERS, sentTo: readPending(storage, PENDING_KEY), sending: false, verifying: false, user: null, ready: false, error: '' };
   const refused = new Set(); // sign-in itself said these providers are off
   let client = null, loading = null;
   const sb = () => (client ||= Promise.resolve(makeClient()).catch((e) => { client = null; throw e; }));
@@ -105,6 +115,7 @@ export function createAccount({ player, makeClient = makePlayerClient, checkProv
       const { data } = await (await sb()).auth.getSession();
       const user = data?.session?.user;
       if (!user || user.is_anonymous) { set({ user: null, ready: false }); return; }
+      clearPending(storage, PENDING_KEY);
       set({ sentTo: '', user: { email: user.email ?? '' }, error: '' });
       const answer = await rpc('drive_claim_player', { p_player_id: player.id, p_name: player.name || null, p_livery: localLivery() });
       if (!answer.ok || !answer.data?.player_id) { set({ ready: false, error: 'Your profile could not be loaded. You can keep playing.' }); return; }
@@ -146,29 +157,47 @@ export function createAccount({ player, makeClient = makePlayerClient, checkProv
         else set({ error: failed });
       } catch { set({ error: failed }); }
     },
-    /** Email a sign-in link, making the account if there isn't one. */
-    async sendLink(address) {
+    /**
+     * Email a sign-in link and code, making the account if there isn't one.
+     * captchaToken: null without a bot check; '' while it is not passed yet.
+     */
+    async sendLink(address, captchaToken = null) {
       if (!state.email || state.sending) return;
       const email = String(address ?? '').trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { set({ error: BAD_EMAIL }); return; }
+      if (captchaToken === '') { set({ error: 'Complete the bot check first.' }); return; }
       set({ sending: true, error: '' });
       try {
-        const { error } = await (await sb()).auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true } });
-        if (!error) set({ sentTo: email });
+        const { error } = await (await sb()).auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: true, ...(captchaToken ? { captchaToken } : {}) } });
+        if (!error) { savePending(storage, PENDING_KEY, email); set({ sentTo: email }); }
         else if (error.code === 'email_provider_disabled' || /email (logins|provider).*(disabled|not enabled)/i.test(error.message)) {
           refuse('email'); // switched off since the page loaded
           set({ error: 'Email sign-in is unavailable right now.' });
         } else set({ error: linkError(error) });
       } catch { set({ error: linkError({ status: 0 }) }); } finally { set({ sending: false }); }
     },
+    /** The code from that email: signs in right here, wherever the link would have opened. */
+    async verifyCode(code) {
+      if (!state.sentTo || state.verifying) return;
+      const token = String(code ?? '').replace(/\s/g, '');
+      if (!/^\d{6,10}$/.test(token)) { set({ error: 'Enter the code from the email.' }); return; }
+      set({ verifying: true, error: '' });
+      try {
+        const { error } = await (await sb()).auth.verifyOtp({ email: state.sentTo, token, type: 'email' });
+        if (error) set({ error: codeError(error) });
+        else { await loading; await this.load(); } // a load begun before the session existed doesn't count
+      } catch { set({ error: codeError({ status: 0 }) }); } finally { set({ verifying: false }); }
+    },
     /** Back from "check your email" to the form. */
-    changeEmail() { set({ sentTo: '', error: '' }); },
+    changeEmail() { clearPending(storage, PENDING_KEY); set({ sentTo: '', error: '' }); },
     async signOut() {
       try {
         const { error } = await (await sb()).auth.signOut({ scope: 'local' }); // this device only
         if (error) throw error;
       } catch { set({ error: 'Could not sign out. Try again.' }); return; }
       changeId(() => player.useGuest());
+      clearPending(storage, PENDING_KEY);
+      onSignedOut();
       set({ sentTo: '', user: null, ready: false, error: '' });
     },
     /** patch: { name?, livery? }. Does nothing signed out: both are already saved on this device. */
