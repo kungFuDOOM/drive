@@ -16,9 +16,15 @@ const TRIM = {
   flash: () => [turned(0.3, 2.4, -0.2, 0.94, -0.3, 0.35), turned(0.14, 2, 0.35, 0.94, -0.6, 0.35)],
   hoops: () => [box(1.34, 0.06, 0.35, 0, 0.94, 0.55), box(1.34, 0.06, 0.35, 0, 0.94, -1.4)],
   checker: () => [0, 1, 2, 3].flatMap((row) => [0, 1].map((col) => box(0.33, 0.06, 0.4, -0.495 + (col * 2 + (row % 2)) * 0.33, 0.94, -1.65 + row * 0.4))),
+  pinstripe: () => [-0.55, -0.35, 0.35, 0.55].map((x) => box(0.07, 0.06, 3, x, 0.94, -0.35)),
+  halves: () => [box(0.67, 0.06, 3, -0.335, 0.94, -0.35), box(0.28, 0.06, 2, -0.14, 0.74, 1.9)],
+  sash: () => [turned(0.55, 1.9, 0, 0.94, -0.4, 0.65)],
+  dart: () => [turned(0.28, 1.6, -0.3, 0.94, -0.2, 0.4), turned(0.28, 1.6, 0.3, 0.94, -0.2, -0.4), box(0.4, 0.06, 1.2, 0, 0.74, 2.2)],
+  blocks: () => [0, 1, 2, 3].map((i) => box(0.6, 0.06, 0.55, i & 1 ? 0.33 : -0.33, 0.94, 0.7 - i * 0.7)),
+  tips: () => [box(0.55, 0.06, 0.8, 0, 0.74, 2.5), box(1.34, 0.06, 0.5, 0, 0.94, -1.6)],
 };
 
-/** cars: [{ color: { h, s, l }, livery: { pattern, c2 } | null }] */
+/** cars: [{ color: { h, s, l }, livery: { pattern, p2?, c2 } | null }] */
 export function createReplayCars(cars) {
   const body = mergeGeometries([box(1.3, 0.55, 3, 0, 0.65, -0.35), box(0.55, 0.35, 2, 0, 0.55, 1.9), box(0.5, 0.3, 0.9, 0, 1.05, -0.6)]);
   const dark = mergeGeometries([
@@ -36,7 +42,7 @@ export function createReplayCars(cars) {
   cars.forEach(({ color: { h, s, l } }, i) => bodies.setColorAt(i, c.setHSL(h, s, l, THREE.SRGBColorSpace)));
   const trims = [], trimOf = []; // trimOf[i]: [mesh, slot] for a car with a stored livery
   for (const [pattern, shapes] of Object.entries(TRIM)) {
-    const wearing = cars.map((_, i) => i).filter((i) => cars[i].livery?.pattern === pattern);
+    const wearing = cars.map((_, i) => i).filter((i) => (cars[i].livery?.p2 || cars[i].livery?.pattern) === pattern);
     if (!wearing.length) continue;
     const mesh = make(mergeGeometries(shapes()), 0xffffff, wearing.length);
     wearing.forEach((i, slot) => { mesh.setColorAt(slot, c.setHex(cars[i].livery.c2)); trimOf[i] = [mesh, slot]; });

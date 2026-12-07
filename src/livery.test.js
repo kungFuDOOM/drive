@@ -15,7 +15,7 @@ const sum = (team) => {
 
 describe('livery editor', () => {
   it('offers original pattern presets and ignores unknown ones', () => {
-    expect(PATTERN_IDS).toEqual(['stripes', 'chevrons', 'split', 'fade', 'flash', 'hoops', 'checker']);
+    expect(PATTERN_IDS).toEqual(['stripes', 'chevrons', 'split', 'fade', 'flash', 'hoops', 'checker', 'pinstripe', 'halves', 'sash', 'dart', 'blocks', 'tips']);
     expect(new Set(PATTERNS.map((p) => p.style)).size).toBe(PATTERNS.length);
     const e = createEditor({ name: 'Northline Racing', driver: 'Casey Morrow', pattern: 'hoops', c1: 0x112233, c2: 0xaabbcc, c3: 0x010203, number: 17 });
     const kept = editEditor(e, { pattern: 'ferrari', c1: 'not-a-color', number: 500, name: '<b>x</b>', driver: 'A' });

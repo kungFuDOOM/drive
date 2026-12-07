@@ -22,7 +22,7 @@ import { QualityGovernor } from './quality.js';
 import { clamp, wrapAngle, CLASSES } from './physics.js';
 import { DIFFICULTY, loadSave, persist, isUnlocked, lockMessage, goalFor, evaluateGoal, recordLap, recordRace, timerSeed, getBest, getTrackBest, recordTrackLap, unlockClass } from './progress.js';
 import { esc } from './html.js';
-import { loadGhost as readGhost, saveGhost as writeGhost } from './ghostStore.js';
+import { loadGhost as readGhost, saveGhost as writeGhost, withLivery, ghostTeam } from './ghostStore.js';
 import { liveBoardHtml, resultsTableRows, championMessage } from './liveBoard.js';
 import { formatTime, formatDelta, currentLapTime, liveSector, sampleGhost } from './timing.js';
 import {
@@ -31,7 +31,8 @@ import {
   careerClass, speedwayPtsNeeded, speedwayOfferEligible, speedwayMissMessage, SPEEDWAY_OFFER_POINTS, SPEEDWAY_RECRUITER,
   acceptSpeedwayOffer, declineSpeedwayOffer,
 } from './career.js';
-import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue, packLivery } from './livery.js';
+import { createEditor, editEditor, editorTeam, hexStr, SWATCHES, PATTERNS, sanitizeName, nameIssue, packLivery, teamLivery, mergeLivery,
+  FINISHES, HELMETS, PLATES, DECALS, DECAL_SLOTS, KIT_PARTS, FINISH_IDS, HELMET_IDS, PLATE_IDS, parseDecals, formatDecals, parseKit, formatKit } from './livery.js';
 import { createAccount, playerRedirect, signInPending } from './account/account.js';
 import { createProfileUi } from './account/profileUi.js';
 import './account/profile.css';
@@ -142,7 +143,7 @@ const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onA
 const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persistDailySave(store, dailySave), api: dailyApi, submitter: dailySubmitter, playerId: () => dailyPlayer.id });
 let testRun = null; // the admin test session being driven: { trackId, weather }
 let rankAsk = 0; // which result screen is waiting for a leaderboard answer
-let sessionKind = 'quick', careerApplied = false, editorReturn = 'menu', editorState = null, paintChannel = 'c1';
+let sessionKind = 'quick', careerApplied = false, editorReturn = 'menu', editorState = null;
 const carFx = new CarFx(); carFx.addTo(scene); // pooled tyre smoke / dust / skid marks, one draw call each
 let lineGuide = null, boards = null, guideShown = false;
 const cam = { x: 0, y: 10, z: 0, yaw: 0, ly: 0 };
@@ -189,13 +190,12 @@ function currentTeam() {
   const idn = identity(), liv = idn.team.livery || {};
   return editorTeam(createEditor({
     driver: idn.driver.name, name: idn.team.name, tag: idn.team.tag,
-    pattern: liv.pattern, c1: liv.c1, c2: liv.c2, c3: liv.c3, number: idn.driver.number,
+    ...liv, number: idn.driver.number,
   }));
 }
 /** The livery on the player's car right now, as it is stored with a daily lap and the profile. */
 function carLivery() {
-  const t = currentTeam();
-  return packLivery({ ...t.livery, c1: t.c1, c2: t.c2 });
+  return teamLivery(currentTeam());
 }
 const SCREEN_IDS = ['menu', 'results', 'pause', 'daily', 'leaderboard', 'career', 'standings', 'upgrades', 'editor', 'recruit', 'replay', 'profile'];
 function hideScreens() {
@@ -238,6 +238,11 @@ function focusCareerCircuit() {
   const id = backdropTrackId(career);
   if (id) setTrack(id, false);
 }
+function buildGhostMesh() {
+  if (ghostMesh) { scene.remove(ghostMesh.group); disposeCar(ghostMesh); }
+  ghostMesh = makeCar(opts.cls, ghostTeam(ghost, race.player.team), false, true, race.player.teamIndex);
+  ghostMesh.group.visible = false; scene.add(ghostMesh.group);
+}
 function startRace(o = {}) {
   voice.stopAll(); director.stop(); voiceQueue.clear();
   cancelIntro();
@@ -269,7 +274,7 @@ function startRace(o = {}) {
   applyGuide();
   theme.setCars(meshes);
   ghost = race.solo && !daily && !test ? readGhost(store, ghosts, ghostTrackId(), opts.cls) : null; // daily races show no ghost car
-  if (ghost) { ghostMesh = makeCar(opts.cls, race.player.team, false, true, race.player.teamIndex); ghostMesh.group.visible = false; scene.add(ghostMesh.group); }
+  if (ghost) buildGhostMesh();
   goal = sessionKind === 'career' ? { kind: 'pos', target: 10, text: track.name } : daily || test ? null : goalFor(opts, save);
   state = 'racing'; finishedShown = false; careerApplied = false; lastSect = -1; lastLights = -1; fovKick = 0; fxSpeed = 0; popTimer = 0;
   for (const id of ['banner', 'flag']) $(id).classList.remove('on'); $('posPop').classList.remove('on');
@@ -989,10 +994,8 @@ function continueCareer() {
   showUpgrades();
 }
 function applyIdentity(ed) {
-  garage = {
-    driver: { name: ed.driver, number: ed.number },
-    team: { name: ed.name, tag: ed.tag, livery: { pattern: ed.pattern, c1: ed.c1, c2: ed.c2, c3: ed.c3, number: ed.number } },
-  };
+  const { driver, name, tag, ...livery } = ed;
+  garage = { driver: { name: driver, number: ed.number }, team: { name, tag, livery } };
   saveGarage(store, garage);
   garage = loadGarage(store);
   if (career) {
@@ -1007,7 +1010,7 @@ function showEditor(ret) {
   const idn = identity(), liv = idn.team.livery || {};
   editorState = createEditor({
     driver: idn.driver.name, name: idn.team.name, tag: idn.team.tag,
-    pattern: liv.pattern, c1: liv.c1, c2: liv.c2, c3: liv.c3, number: idn.driver.number,
+    ...liv, number: idn.driver.number,
   });
   $('edTitle').textContent = ret === 'season' ? 'NEW CAREER' : 'YOUR TEAM';
   $('edSave').textContent = ret === 'season' ? 'START SEASON' : 'DONE';
@@ -1015,38 +1018,72 @@ function showEditor(ret) {
   $('edTeam').value = editorState.name;
   $('edNumber').value = String(editorState.number);
   $('edMsg').textContent = '';
+  edTab = 'team';
   paintEditor();
   showOnly('editor');
   setPreviewTeam(editorTeam(editorState));
 }
+// which colour each tab's swatches are painting, and the decal slot being filled
+const edChannelOf = { paint: 'c1', wheels: 'rim', helmet: 'h1' };
+let edTab = 'team', edSlot = 'side';
+const choose = (list) => list.map(([v, name]) => `<button data-v="${v}">${name}</button>`).join('');
+const mark = (el, value) => el.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.v === value));
 function paintEditor() {
   $('edTag').textContent = editorState.tag;
-  seg('edChannel').forEach((b) => b.classList.toggle('sel', b.dataset.v === paintChannel));
-  seg('edPattern').forEach((b) => b.classList.toggle('sel', b.dataset.v === editorState.pattern));
-  const cur = editorState[paintChannel];
-  for (const s of $('edSwatches').querySelectorAll('.swatch')) s.classList.toggle('sel', parseInt(s.dataset.c, 16) === cur);
-  const picker = $('edColor');
-  if (picker) picker.value = hexStr(cur);
+  mark($('edTabs'), edTab);
+  for (const p of $('edPanes').querySelectorAll('.ed-pane')) p.classList.toggle('hidden', p.dataset.pane !== edTab);
+  for (const box of $('edPanes').querySelectorAll('.ed-colors')) {
+    const key = edChannelOf[box.dataset.tab], cur = editorState[key];
+    mark(box.querySelector('.ed-chan'), key);
+    for (const s of box.querySelectorAll('.swatch')) s.classList.toggle('sel', s.dataset.c === (cur === undefined ? '' : cur.toString(16)));
+    box.querySelector('.auto')?.classList.toggle('hidden', box.dataset.tab === 'paint');
+    box.querySelector('input').value = hexStr(cur ?? (key === 'h1' ? 0xf2f2f4 : editorState.c2));
+  }
+  mark($('edPattern'), editorState.pattern);
+  mark($('edFinish'), editorState.fin || FINISH_IDS[0]);
+  mark($('edHelmet'), editorState.helmet || HELMET_IDS[0]);
+  mark($('edPlate'), editorState.plate || PLATE_IDS[0]);
+  mark($('edSlot'), edSlot);
+  mark($('edDecal'), parseDecals(editorState.dc)[edSlot]);
+  const kit = parseKit(editorState.kit);
+  for (const el of $('edKit').querySelectorAll('.seg')) mark(el, kit[el.dataset.part]);
 }
 function previewPatch(patch) {
   editorState = editEditor(editorState, patch);
   paintEditor();
   setPreviewTeam(editorTeam(editorState));
 }
-$('edPattern').innerHTML = PATTERNS.map((p) => `<button data-v="${p.id}">${p.name}</button>`).join('');
-$('edSwatches').innerHTML = SWATCHES.map((c) => `<button class="swatch" data-c="${c.toString(16)}" style="background:${hexStr(c)}"></button>`).join('')
-  + '<input type="color" id="edColor" value="#e8472a" aria-label="Custom colour" />';
-$('edChannel').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; paintChannel = b.dataset.v; paintEditor(); });
-$('edPattern').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) previewPatch({ pattern: b.dataset.v }); });
-$('edSwatches').addEventListener('click', (e) => {
-  const b = e.target.closest('.swatch'); if (!b) return;
-  previewPatch({ [paintChannel]: parseInt(b.dataset.c, 16) });
+$('edPattern').innerHTML = choose(PATTERNS.map((p) => [p.id, p.name]));
+$('edFinish').innerHTML = choose(FINISHES);
+$('edHelmet').innerHTML = choose(HELMETS);
+$('edPlate').innerHTML = choose(PLATES);
+$('edSlot').innerHTML = choose(DECAL_SLOTS);
+$('edDecal').innerHTML = choose(DECALS);
+$('edKit').innerHTML = KIT_PARTS.map(([part, name, list]) => `<div class="opt">${name}<div class="seg" data-part="${part}">${choose(list)}</div></div>`).join('');
+for (const box of $('edPanes').querySelectorAll('.ed-colors')) {
+  box.querySelector('.swatches').innerHTML = '<button class="swatch auto" data-c="">AUTO</button>'
+    + SWATCHES.map((c) => `<button class="swatch" data-c="${c.toString(16)}" style="background:${hexStr(c)}" aria-label="${hexStr(c)}"></button>`).join('')
+    + '<input type="color" aria-label="Custom colour" />';
+  const set = (value) => previewPatch({ [edChannelOf[box.dataset.tab]]: value });
+  box.addEventListener('click', (e) => {
+    const chan = e.target.closest('.ed-chan button'), sw = e.target.closest('.swatch');
+    if (chan) { edChannelOf[box.dataset.tab] = chan.dataset.v; paintEditor(); } else if (sw) set(sw.dataset.c ? parseInt(sw.dataset.c, 16) : null);
+  });
+  box.querySelector('input').addEventListener('input', (e) => set(e.target.value));
+}
+$('edTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; edTab = b.dataset.v; $('edPanes').scrollTop = 0; paintEditor(); });
+for (const id of ['edPattern', 'edFinish', 'edHelmet', 'edPlate']) $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) previewPatch({ [$(id).dataset.key]: b.dataset.v }); });
+$('edSlot').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { edSlot = b.dataset.v; paintEditor(); } });
+$('edDecal').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) previewPatch({ dc: formatDecals({ ...parseDecals(editorState.dc), [edSlot]: b.dataset.v }) }); });
+$('edKit').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  previewPatch({ kit: formatKit({ ...parseKit(editorState.kit), [b.parentElement.dataset.part]: b.dataset.v }) });
 });
-$('edColor').addEventListener('input', () => previewPatch({ [paintChannel]: $('edColor').value }));
 $('edNumber').addEventListener('input', () => previewPatch({ number: $('edNumber').value }));
 function commitEditor() {
   const name = $('edTeam').value, driver = $('edDriver').value;
   const teamIssue = nameIssue(name), driverIssue = nameIssue(driver);
+  if (teamIssue || driverIssue) { edTab = 'team'; paintEditor(); }
   if (teamIssue === 'blocked' || driverIssue === 'blocked') { $('edMsg').textContent = NAME_BLOCKED_MSG; return; }
   if (teamIssue === 'short') { $('edMsg').textContent = 'Team name needs 3 to 18 characters'; return; }
   if (driverIssue === 'short') { $('edMsg').textContent = 'Driver name needs 3 to 18 characters'; return; }
@@ -1073,7 +1110,7 @@ $('edBack').addEventListener('click', () => { if (editorReturn === 'career' && c
 /** The account's livery goes on the car; driver and team names stay as they are on this device. */
 function applyProfileLivery(livery) {
   const idn = identity();
-  applyIdentity(createEditor({ driver: idn.driver.name, name: idn.team.name, tag: idn.team.tag, ...idn.team.livery, number: idn.driver.number, ...livery }));
+  applyIdentity(createEditor({ driver: idn.driver.name, name: idn.team.name, tag: idn.team.tag, number: idn.driver.number, ...mergeLivery(idn.team.livery, livery) }));
   if (state === 'menu') refreshMenu();
 }
 const account = createAccount({
@@ -1182,6 +1219,7 @@ $('recruitAccept').addEventListener('click', onRecruitAccept);
 $('recruitDecline').addEventListener('click', onRecruitDecline);
 
 let previewRenderer = null, previewScene = null, previewCam = null, previewCar = null;
+let previewAngle = null, previewHold = null, previewHigh = null; // screenshot hook: a fixed viewing angle
 function ensurePreview() {
   if (previewRenderer) return;
   const c = $('liveryCanvas');
@@ -1193,7 +1231,7 @@ function ensurePreview() {
   // studio turntable: outdoor sky reflections in the paint, key + rim light, soft floor shadow, dark gradient backdrop
   previewScene = new THREE.Scene();
   previewScene.background = new THREE.Color(0x0c1220);
-  previewScene.fog = new THREE.Fog(0x0c1220, 9, 18);
+  previewScene.fog = new THREE.Fog(0x0c1220, 18, 34);
   const pm = new THREE.PMREMGenerator(previewRenderer);
   previewScene.environment = buildEnv(pm, 'sky'); previewScene.environmentIntensity = 0.55;
   previewCam = new THREE.PerspectiveCamera(30, 1, 0.1, 40);
@@ -1211,6 +1249,7 @@ function setPreviewTeam(team) {
   previewCar = makeCar('gp', team, false, false, 0);
   previewCar.body.geometry = bodyGeometry('gp', team, 0, 0); // the editor close-up always shows the full-detail body
   previewCar.body.castShadow = true;
+  previewCar.pivot.position.z = -0.3; // nose to tail centred on the turntable axis
   previewScene.add(previewCar.group);
 }
 function renderPreview() {
@@ -1221,14 +1260,16 @@ function renderPreview() {
     previewRenderer.setSize(w, h, false);
     previewCam.aspect = w / h; previewCam.updateProjectionMatrix();
   }
-  const t = performance.now() * 0.001;
-  previewCar.group.rotation.y = t * 0.7;
+  const t = previewHold ?? performance.now() * 0.001;
+  previewCar.group.rotation.y = previewAngle ?? t * 0.7;
   previewCar.wheels.forEach((wheel) => { wheel.spin = t * 2; });
   writeWheels(previewCar);
-  // frame the whole car (7 m long incl. wings) whatever the panel aspect: pull back on narrow / portrait panels
-  const fit = 9.2 / Math.min(1.25, Math.max(0.6, previewCam.aspect));
-  previewCam.position.set(Math.sin(t * 0.15) * fit, 2.6, Math.cos(t * 0.15) * fit);
-  previewCam.lookAt(0, 0.45, 0);
+  // frame the whole car (6.3 m nose to tail) at any yaw: the narrower the panel, the further back. The helmet tab moves in close.
+  const aspect = Math.min(1.5, Math.max(0.6, previewCam.aspect)), helmet = edTab === 'helmet';
+  const fit = helmet ? 3.6 / Math.min(1, aspect) : 13.2 / aspect;
+  const swing = previewAngle === null ? Math.sin(t * 0.15) : 0;
+  previewCam.position.set(swing * fit, helmet ? 2.1 : (previewHigh ?? 2.6) * (fit / 8), Math.sqrt(1 - swing * swing) * fit);
+  previewCam.lookAt(0, helmet ? 0.9 : 0.45, helmet ? -0.2 : 0);
   // shared car materials carry the main renderer's track env map; the preview context uses its own scene.environment
   setCarEnv(null); previewRenderer.render(previewScene, previewCam); setCarEnv(scene.environment);
 }
@@ -1483,7 +1524,11 @@ function handleEvents() {
         persist(store, save);
       }
       if (rec) p.recordSet = true;
-      if (e.ghost && rec) { writeGhost(store, ghosts, ghostTrackId(), race.cls.id, e.ghost); if (race.solo && sessionKind !== 'daily') ghost = e.ghost; }
+      if (e.ghost && rec) {
+        const lap = withLivery(e.ghost, p.team);
+        writeGhost(store, ghosts, ghostTrackId(), race.cls.id, lap);
+        if (race.solo && sessionKind !== 'daily') { ghost = lap; if (ghostMesh) buildGhostMesh(); } // the beaten ghost may have worn another livery
+      }
       if (sessionKind === 'daily') { // only a lap that betters the day's best is sent
         const hadBest = !!getOfficial(dailySave, dailyRun.dayId);
         const entry = officialRuns.claim(dailyRun, e.time, e.ghost, startedAt);
@@ -1798,6 +1843,8 @@ if (q.get('camlog') === '1') setInterval(() => console.log('camlog', JSON.string
 if (q.get('q')) { perf.auto = false; setQuality(+q.get('q')); }
 if (q.get('gfx')) { perf.auto = false; applyGfx(q.get('gfx'), false); }
 window.__game = {
+  /** hold the editor car at a yaw (radians) and camera height; null = the turntable */
+  previewPose: (angle = null, high = null) => { previewAngle = angle; previewHigh = high; previewHold = angle === null ? null : 0; },
   startLights: () => race ? { phase: race.phase, lights: race.lights, go: race.phase !== 'countdown' && race.goFlash > 0 } : null,
   showResults: () => { if (!race) return; if (!race.solo) race.simulateToEnd(); showResults(); },
   broadcast: () => ({ mode: opts.mode, time: voiceTime, volume: opts.voiceVolume, muted: opts.voiceMuted, masterMuted: audio.muted, cutscenes: opts.cutscenes, introActive: !!intro, introTime: intro?.elapsed || 0, introSkipped: !!intro?.skipped, pending: { ...director.pending }, caption: document.querySelector('#voiceCaption .voice-text')?.textContent || '', channel: captionChannel, played: { ...director.lastPlayed }, degraded: voice.degraded }),

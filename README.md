@@ -32,6 +32,11 @@ npm test         # vitest unit tests (lap counting, lap timer/sectors, ghost, pr
 - **Difficulty** (Easy / Normal / Hard) scales AI pace, aggression (draft / attack / defend) and mistake rate (late braking, running wide, lock-ups). In a career it also scales rival pace and research points.
 - **Results** screen has Replay Race and Menu (career races continue to the upgrade screen). Goals are shown in the menu, the HUD (top-left) and the results.
 
+## Car customization
+Looks only: every car drives the same, and no option reaches physics, collision or timing. The editor (Profile → Customize car, or a new career) has tabs for Team (number panel style), Paint (13 patterns; gloss, matte, metallic, chrome or carbon finish), Wheels (rim and dry-tyre stripe colours), Helmet (6 designs, 2 colours), Decals (preset, made-up stickers on sidepod, nose, rear wing and engine cover) and Body (rear wing, nose, fin and sidepod variants; GP car only). AI cars are unchanged. The admin replay shows pattern and colours only.
+
+The new options are stored with the profile and each daily lap only after `supabase/migrations/20261208000000_drive_livery_customization.sql` is applied; apply it before or with the deploy. Without it nothing breaks: the car still looks right on this device, and the database keeps colours, number and one of the seven original patterns and drops the rest.
+
 ## Circuits
 Six original layouts (real circuits only inspired corner types). Citadel Circuit (day), Highpine Ring (snow), Dripwood Vale (rain forest), Sandglass Circuit (desert night), Lampwick Mile (neon streets), Saltspray Coast (day). Pick one for a quick race or time trial; a career visits each in that order. The career hub and the standings show the next round's circuit behind the panel.
 
@@ -56,7 +61,8 @@ Ironside Straight (long, fast, pit lane + grandstands) → Anvil Bend → **Thun
 ## Structure
 - `src/tracks/` – circuit definitions. `src/track.js` turns one into the sampled spline
 - `src/career.js` – season calendar, points, rivals, upgrades, save/load (no rendering)
-- `src/livery.js` – team name and livery sanitising, editor state
+- `src/livery.js` – team name and livery sanitising, editor state, the lists of cosmetic options
+- `src/carDecals.js` – preset stickers: one shared 512 px atlas drawn at runtime
 - `src/track.js` – spline path, widths, elevation, walls, pit data, queries (no rendering)
 - `src/physics.js` – pure logic: lap progress, grip, tire wear, slipstream (unit tested)
 - `src/timing.js` – lap timer, 3 sector splits with purple/green/slow classification, ghost recorder/sampler (pure, tested)

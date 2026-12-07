@@ -554,13 +554,37 @@
       <div class="layout">
         <div id="liveryStage"><canvas id="liveryCanvas"></canvas></div>
         <div class="editor-grid">
-          <label class="opt">DRIVER <input class="txt" id="edDriver" maxlength="18" autocomplete="off" /></label>
-          <label class="opt">TEAM <input class="txt" id="edTeam" maxlength="18" autocomplete="off" /></label>
-          <div class="opt">NUMBER <input class="txt" id="edNumber" inputmode="numeric" maxlength="2" style="max-width:4em" /> <span id="edTag"></span></div>
-          <div class="opt">PAINT <div class="seg" id="edChannel"><button data-v="c1" class="sel">PRIMARY</button><button data-v="c2">SECONDARY</button><button data-v="c3">ACCENT</button></div></div>
-          <div class="swatches" id="edSwatches"></div>
-          <div class="opt">PATTERN <div class="seg" id="edPattern"></div></div>
-          <div id="edMsg"></div>
+          <div class="seg" id="edTabs" role="tablist"><button data-v="team" class="sel">TEAM</button><button data-v="paint">PAINT</button><button data-v="wheels">WHEELS</button><button data-v="helmet">HELMET</button><button data-v="decals">DECALS</button><button data-v="body">BODY</button></div>
+          <div id="edPanes">
+            <div class="ed-pane" data-pane="team">
+              <label class="opt">DRIVER <input class="txt" id="edDriver" maxlength="18" autocomplete="off" /></label>
+              <label class="opt">TEAM <input class="txt" id="edTeam" maxlength="18" autocomplete="off" /></label>
+              <div class="opt">NUMBER <span><input class="txt" id="edNumber" inputmode="numeric" maxlength="2" style="max-width:4em" /> <span id="edTag"></span></span></div>
+              <div class="opt">NUMBER PANEL <div class="seg" id="edPlate" data-key="plate"></div></div>
+            </div>
+            <div class="ed-pane hidden" data-pane="paint">
+              <div class="ed-colors" data-tab="paint"><div class="seg ed-chan"><button data-v="c1" class=sel>PRIMARY</button><button data-v="c2">SECONDARY</button><button data-v="c3">ACCENT</button></div><div class="swatches"></div></div>
+              <div class="opt">FINISH <div class="seg" id="edFinish" data-key="fin"></div></div>
+              <div class="opt">PATTERN <div class="seg" id="edPattern" data-key="pattern"></div></div>
+            </div>
+            <div class="ed-pane hidden" data-pane="wheels">
+              <div class="ed-colors" data-tab="wheels"><div class="seg ed-chan"><button data-v="rim" class=sel>RIM</button><button data-v="tw">TYRE STRIPE</button></div><div class="swatches"></div></div>
+              <div class="ed-note">Wet tyres keep their blue stripe.</div>
+            </div>
+            <div class="ed-pane hidden" data-pane="helmet">
+              <div class="opt">DESIGN <div class="seg" id="edHelmet" data-key="helmet"></div></div>
+              <div class="ed-colors" data-tab="helmet"><div class="seg ed-chan"><button data-v="h1" class=sel>SHELL</button><button data-v="h2">DESIGN</button></div><div class="swatches"></div></div>
+            </div>
+            <div class="ed-pane hidden" data-pane="decals">
+              <div class="opt">PLACE <div class="seg" id="edSlot"></div></div>
+              <div class="opt">STICKER <div class="seg" id="edDecal"></div></div>
+            </div>
+            <div class="ed-pane hidden" data-pane="body">
+              <div id="edKit"></div>
+              <div class="ed-note">Looks only. Every car drives the same.</div>
+            </div>
+          </div>
+          <div id="edMsg" role="status"></div>
           <div class="btnrow"><button class="btn big" id="edSave">DONE</button><button class="btn" id="edBack">BACK</button></div>
         </div>
       </div>
