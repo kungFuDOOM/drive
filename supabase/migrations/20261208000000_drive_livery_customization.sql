@@ -1,12 +1,12 @@
 -- Car customization: lets the stored livery carry the new cosmetic keys. Apply after
 -- 20261207000000_drive_launch_hardening.sql, before or with the client that sends them. Only drive.clean_livery
--- changes: no table, grant or other function does, and no stored row is rewritten.
+-- and the size check on the two livery columns change: no grant or other function does, and no stored row is rewritten.
 --
 -- A livery as stored: { pattern, c1, c2, c3?, number? } as before, plus any of
 --   v: 2; p2 (newer pattern; `pattern` then holds its original-seven stand-in); fin; helmet; plate;
 --   rim, tw, h1, h2 (24-bit integer colours); dc ("side.nose.wing.cover"); kit ("wing.nose.fin.pod").
 -- A bad required field (pattern, c1, c2) still gives null; a bad optional one is dropped; unknown keys are dropped.
--- The size cap stays at 300 bytes, the check on profiles.livery and daily_runs.livery. Never raises.
+-- The size cap goes from 300 to 480 bytes, here and in the check on profiles.livery and daily_runs.livery. Never raises.
 -- The lists below match src/livery.js (src/liverySql.test.js).
 create or replace function drive.clean_livery(p jsonb)
 returns jsonb language plpgsql immutable set search_path = '' as $$
@@ -27,7 +27,7 @@ declare
   v_num numeric;
   v_decal text;
 begin
-  if p is null or jsonb_typeof(p) <> 'object' or octet_length(p::text) > 300 then return null; end if;
+  if p is null or jsonb_typeof(p) <> 'object' or octet_length(p::text) > 480 then return null; end if;
   if not coalesce(p ->> 'pattern' = any (c_patterns), false) then return null; end if;
   v_out := jsonb_build_object('pattern', p ->> 'pattern');
   foreach v_key in array array['c1', 'c2', 'c3', 'number', 'rim', 'tw', 'h1', 'h2'] loop
@@ -63,3 +63,9 @@ begin
   return v_out;
 end $$;
 revoke all on function drive.clean_livery(jsonb) from public, anon, authenticated;
+
+alter table drive.profiles drop constraint if exists profiles_livery_check;
+alter table drive.profiles add constraint profiles_livery_check check (octet_length(livery::text) <= 480);
+
+alter table drive.daily_runs drop constraint if exists daily_runs_livery_check;
+alter table drive.daily_runs add constraint daily_runs_livery_check check (octet_length(livery::text) <= 480);

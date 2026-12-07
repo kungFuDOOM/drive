@@ -24,6 +24,8 @@ export const PATTERNS = [
 ];
 export const PATTERN_IDS = PATTERNS.map((p) => p.id);
 export const LEGACY_PATTERN_IDS = PATTERNS.filter((p) => !p.legacy).map((p) => p.id);
+/** Size cap of a stored livery (jsonb text), as in drive.clean_livery and the livery column checks. */
+export const LIVERY_MAX_BYTES = 480;
 export const patternStyle = (id) => (PATTERNS.find((p) => p.id === id) || PATTERNS[0]).style;
 
 // ---- cosmetic options. The first entry of each list is the default and is never stored.
