@@ -728,7 +728,25 @@ body:not(.touch) .help-touch { display: none; }
 #upList .uprow > span { color: var(--muted); font-size: .9em; min-width: 2.6em; text-align: right; }
 #upList .uprow button { min-height: 34px; }
 #upList .meta { margin: 0 0 4px; padding: 0 8px 6px; background: rgba(22, 40, 60, .55); border: 1px solid #2c4058; border-top: 0; color: #a9c3dc; font-size: clamp(9px, 2vh, 12px); }
-/* livery editor */
+/* livery editor: car preview + tabbed pickers; only the open pane scrolls, DONE / BACK stay put */
+#editor .card { height: min(640px, 100%); max-height: 100%; overflow: hidden; }
+#editor .layout { flex: 1; min-height: 0; }
+#editor .editor-grid { min-height: 0; }
+#edTabs { flex: 0 0 auto; flex-wrap: nowrap; gap: 2px; }
+#editor #edTabs button { flex: 1 1 auto; min-width: 0; padding: 0 2px; font-size: clamp(9px, 2.9vw, 13px); min-height: 40px; }
+#edPanes { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 6px 6px 2px; border-bottom: 2px solid var(--line); }
+.ed-pane { display: flex; flex-direction: column; gap: 8px; }
+.ed-pane.hidden { display: none; }
+#editor .ed-pane .opt, #edKit .opt { display: flex; flex-direction: column; align-items: stretch; gap: 3px; }
+#editor .ed-pane .seg { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; }
+#editor .ed-pane .seg button { min-height: 40px; touch-action: pan-y; }
+.ed-colors { display: flex; flex-direction: column; gap: 6px; }
+.ed-colors .swatches { gap: 7px; padding: 2px; }
+#editor .swatch.auto { width: auto; padding: 0 6px; background: #17283c; color: #fff; font: inherit; font-size: .75em; }
+#edKit { display: flex; flex-direction: column; gap: 8px; }
+.ed-note { color: var(--muted); font-size: .8em; }
+#edMsg:empty { display: none; }
+#editor .btnrow { flex: 0 0 auto; }
 #editor .layout { gap: clamp(10px, 2vw, 18px); }
 #liveryStage { border: 2px solid var(--line); box-shadow: 4px 4px 0 #000; background: #0c1220; }
 .editor-grid { gap: 6px; }
@@ -747,8 +765,6 @@ body:not(.touch) .help-touch { display: none; }
   /* short landscape phones: everything incl. the DONE row fits without scrolling */
   .modal h2 { font-size: 15px; }
   #editor .card, #upgrades .card { padding: 6px 10px; gap: 3px; }
-  #editor .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 3px 8px; align-content: start; }
-  #editor .editor-grid > :not(label) { grid-column: 1 / -1; }
   #editor .editor-grid .opt { gap: 1px; font-size: .8em; }
   .modal input.txt { min-height: 28px; padding: .1em .4em; }
   #editor .btnrow, #upgrades .btnrow { margin-top: 2px; }
@@ -911,4 +927,15 @@ body.touch.pit-box #voiceCaption {
    With less free space than this the grid just packs at the top and the plate scrolls. */
 @media (max-aspect-ratio: 1/1) {
   #menu .settings.race-settings .race-grid { flex: 1 1 auto; align-content: space-evenly; }
+}
+
+/* editor on phones: preview above the pickers in portrait, beside them in short landscape */
+@media (max-aspect-ratio: 1/1) { #editor .card { height: 100%; } #editor #liveryStage { height: 32vh; flex: 0 0 auto; } #editor .editor-grid { flex: 1; } }
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) {
+  #editor .card { height: 100%; width: 100%; }
+  #editor #liveryStage { width: 40vw; height: auto; align-self: stretch; }
+  #editor #edTabs button { min-height: 32px; font-size: 10px; }
+  #editor .ed-pane .seg button { min-height: 34px; }
+  #editor .ed-pane { gap: 5px; }
+  #editor .swatch { width: 30px; height: 30px; }
 }
