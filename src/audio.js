@@ -1,4 +1,6 @@
 // WebAudio: engine tone, soundtrack, beeps. Created lazily on first user gesture.
+import { tyreScrub } from './feel.js';
+import { MusicPlayer, MENU_TRACK, VOICE_DUCK } from './music.js';
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 // Fallback only (soundtrack file failed to load). Chill lo-fi loop: 84 BPM, 4 chords x 1 bar per section, 4 sections (16 bars, ~46 s) before it repeats.
 export const MUSIC_BPM = 84;
@@ -19,17 +21,68 @@ const MELODY = [ // semitones above chord root, null = rest; 8 eighth-notes per 
   [16, null, null, 14, null, 12, null, null], [19, null, 16, null, 14, null, 12, null],
 ];
 const clamp01 = (x) => Math.max(0, Math.min(1, x));
-import { tyreScrub } from './feel.js';
-import { MusicPlayer, MENU_TRACK, VOICE_DUCK } from './music.js';
 export const GEARS = 7;
 /** Fallback synth bus into the 0.5 master. The phrase (`step`) is not reset when it closes. */
 export const MUSIC_GAIN = 0.07;
 /**
  * Engine bus vs the original mix (0.08 + throttle*0.08 + rpm*0.03). 1.75x: full-throttle peak on `eg`
- * is 0.3325. Saw + square can sum to about 2 before that gain, and the master is 0.5, so the engine
- * still lands near 0.33 at the speakers. Mute zeros the master and is unchanged.
+ * is 0.3325. The V10 layers sum a little over 1 ahead of that gain; a compressor after `eg` keeps the
+ * 0.5 master from clipping. Mute still zeros the master.
  */
 export const ENGINE_LEVEL = 1.75;
+/** 2000s Formula 1 V10. The gear model sits near 0.2 at rest and 1 on the limiter. */
+export const V10_IDLE_RPM = 4000;
+export const V10_LIMITER_RPM = 19000;
+
+/** Crank rpm for a normalized gear-model reading. */
+export function v10Rpm(norm) {
+  const x = clamp01((clamp01(norm) - 0.2) / 0.8);
+  return V10_IDLE_RPM + x * (V10_LIMITER_RPM - V10_IDLE_RPM);
+}
+/** Four-stroke V10: ten cylinders, five firing pulses per revolution. */
+export function v10FiringHz(rpm) {
+  return rpm / 60 * 5;
+}
+/**
+ * Synth targets for one engine update. `norm` is the smoothed gear-model rpm.
+ * Whine is a high firing harmonic. The lowpass opens with revs and throttle.
+ * Off throttle the body and whine fall back and a slow burble comes up.
+ */
+export function v10Voice(norm, throttle = 0, boosting = false) {
+  const n = clamp01(clamp01(norm) + (boosting ? 0.03 : 0));
+  const rpm = v10Rpm(n);
+  const firing = v10FiringHz(rpm);
+  const x = clamp01((n - 0.2) / 0.8);
+  const thr = clamp01(throttle);
+  const lift = 1 - clamp01(thr / 0.45);
+  return {
+    rpm,
+    firing,
+    square: firing * 2,
+    whine: Math.min(9600, firing * 5.5),
+    filter: 900 + x * 5600 + thr * (900 + x * 2600),
+    q: 0.65 + x * 0.95,
+    hp: 210 + x * 220,
+    raspHz: 1500 + x * 4200,
+    rasp: (0.035 + x * 0.11) * (0.4 + 0.6 * thr),
+    whineGain: (0.018 + x * x * 0.16) * (0.28 + 0.72 * thr),
+    body: 1.05 + thr * 0.5,
+    burble: lift * 0.16,
+    lfo: lift * 0.1,
+    burbleHz: 8 + x * 16,
+  };
+}
+/** Asymmetric soft clip. The uneven knee adds even harmonics: the exhaust rasp. */
+function exhaustCurve(n = 1024) {
+  const c = new Float32Array(n);
+  const pos = Math.tanh(3.5), neg = Math.tanh(1.7);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    const y = Math.tanh((x >= 0 ? 3.5 : 1.7) * x);
+    c[i] = x >= 0 ? y / pos : y / neg;
+  }
+  return c;
+}
 /**
  * Which music a screen wants: 'menu', 'race' (from GO until the results), 'hold' (paused, keeps its place)
  * or 'off' (the intro and the countdown, so the voices and start beeps stay clear).
@@ -101,13 +154,7 @@ export class Audio {
     if (!AC) return;
     const ctx = (this.ctx = new AC());
     this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.5; this.master.connect(ctx.destination);
-    // engine
-    this.eg = ctx.createGain(); this.eg.gain.value = 0;
-    this.ef = ctx.createBiquadFilter(); this.ef.type = 'lowpass'; this.ef.frequency.value = 900;
-    this.o1 = ctx.createOscillator(); this.o1.type = 'sawtooth';
-    this.o2 = ctx.createOscillator(); this.o2.type = 'square';
-    this.o1.connect(this.ef); this.o2.connect(this.ef); this.ef.connect(this.eg); this.eg.connect(this.master);
-    this.o1.start(); this.o2.start();
+    this._initEngine();
     this._initFx();
     this.mg = ctx.createGain(); this.mg.gain.value = this._musicOn ? MUSIC_GAIN : 0; this.mg.connect(this.master);
     this.nextT = ctx.currentTime + 0.1;
@@ -177,7 +224,45 @@ export class Audio {
   _noise() {
     const ctx = this.ctx, buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this._noiseBuf = buf;
     const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; return src;
+  }
+  /**
+   * V10 engine, built once. Saw at the firing rate, square an octave up, a sine on a high
+   * harmonic, band-passed noise, and a waveshaper for rasp. Burble is a slow noise pulse
+   * on throttle lift. A compressor after the engine gain is the limiter.
+   */
+  _initEngine() {
+    const ctx = this.ctx;
+    const gain = (v) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const osc = (type) => { const o = ctx.createOscillator(); o.type = type; return o; };
+    const filter = (type, freq, q) => {
+      const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q != null) f.Q.value = q; return f;
+    };
+    this.eg = gain(0);
+    this.body = gain(1.05);
+    this.hp = filter('highpass', 220, 0.7);
+    this.ef = filter('lowpass', 1100, 0.7);
+    this.shaper = ctx.createWaveShaper(); this.shaper.curve = exhaustCurve(); this.shaper.oversample = '2x';
+    this.o1 = osc('sawtooth'); this.o1g = gain(0.92);
+    this.o2 = osc('square'); this.o2.detune.value = 8; this.o2g = gain(0.36);
+    this.o3 = osc('sine'); this.o3g = gain(0.02);
+    this.o1.connect(this.o1g); this.o2.connect(this.o2g);
+    this.o1g.connect(this.shaper); this.o2g.connect(this.shaper); this.shaper.connect(this.hp);
+    this.o3.connect(this.o3g); this.o3g.connect(this.hp);
+    this.hp.connect(this.ef); this.ef.connect(this.body); this.body.connect(this.eg);
+    this.nzE = this._noise();
+    this.raspF = filter('bandpass', 2200, 1.7); this.raspG = gain(0);
+    this.nzE.connect(this.raspF); this.raspF.connect(this.raspG); this.raspG.connect(this.hp);
+    this.bubF = filter('lowpass', 280, 0.6); this.bubG = gain(0);
+    this.lfo = osc('sine'); this.lfo.frequency.value = 12; this.lfoG = gain(0);
+    this.lfo.connect(this.lfoG); this.lfoG.connect(this.bubG.gain);
+    this.nzE.connect(this.bubF); this.bubF.connect(this.bubG); this.bubG.connect(this.eg);
+    this.comp = ctx.createDynamicsCompressor();
+    this.comp.threshold.value = -8; this.comp.knee.value = 6; this.comp.ratio.value = 10;
+    this.comp.attack.value = 0.003; this.comp.release.value = 0.08;
+    this.eg.connect(this.comp); this.comp.connect(this.master);
+    this.o1.start(); this.o2.start(); this.o3.start(); this.lfo.start(); this.nzE.start();
   }
   _initFx() {
     const ctx = this.ctx;
@@ -202,20 +287,42 @@ export class Audio {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, dtp = Math.max(0.001, o.dt || 1 / 60);
     const m = gearModel(o.v, o.vTop, this.gear);
-    if (m.gear > this.gear) { this.shiftT = 0.09; this.shiftBlip(m.gear); }
+    const rawRpm = clamp01(m.rpm + (o.throttle > 0.1 ? 0.04 : -0.03));
+    const upshift = m.gear > this.gear && o.on !== false;
+    if (upshift) {
+      // Fall from the pre-shift revs. The gear model has already stepped down.
+      const fromNorm = Math.max(this.rpm, this._modelRpm ?? this.rpm);
+      const fromHz = v10FiringHz(v10Rpm(fromNorm)), toHz = v10FiringHz(v10Rpm(rawRpm));
+      this.shiftT = 0.05;
+      this.shiftBlip(Math.max(fromHz, toHz), Math.min(fromHz, toHz));
+    }
+    this._modelRpm = m.rpm;
     this.gear = m.gear;
     this.shiftT = Math.max(0, this.shiftT - dtp);
-    const rawRpm = clamp01(m.rpm + (o.throttle > 0.1 ? 0.04 : -0.03));
     this.audioSmooth = Math.min(0.25, (this.audioSmooth || 0) + dtp);
-    // 55 ms engine inertia: revs and shifts sound mechanical, not like speedometer zipper noise.
-
-    const rpm = this.rpm + (rawRpm - this.rpm) * (1 - Math.exp(-this.audioSmooth / 0.055));
+    // 55 ms of inertia, and about 16 ms through an upshift so the wail drops instead of gliding.
+    const tau = this.shiftT > 0 ? 0.016 : 0.055;
+    const rpm = this.rpm + (rawRpm - this.rpm) * (1 - Math.exp(-this.audioSmooth / tau));
     this.audioSmooth = 0; this.rpm = rpm;
-    const f = 42 + rpm * 168 + (o.boosting ? 8 : 0);
-    this.o1.frequency.setTargetAtTime(f, t, 0.03); this.o2.frequency.setTargetAtTime(f * 0.5, t, 0.03);
-    this.ef.frequency.setTargetAtTime(450 + rpm * 1100 + o.throttle * 600, t, 0.06);
-    const cut = this.shiftT > 0 ? 0.15 : 1; // fuel cut during the shift
-    this.eg.gain.setTargetAtTime(engineGain(o.throttle, rpm, cut, this.voiceDuck || 0, o.on), t, this.shiftT > 0 ? 0.01 : 0.08);
+    const voice = v10Voice(rpm, o.throttle, o.boosting);
+    const glide = this.shiftT > 0 ? 0.01 : 0.03;
+    this.o1.frequency.setTargetAtTime(voice.firing, t, glide);
+    this.o2.frequency.setTargetAtTime(voice.square, t, glide);
+    this.o3.frequency.setTargetAtTime(voice.whine, t, glide);
+    this.o3g.gain.setTargetAtTime(voice.whineGain, t, glide);
+    this.ef.frequency.setTargetAtTime(voice.filter, t, this.shiftT > 0 ? 0.01 : 0.018);
+    this.ef.Q.setTargetAtTime(voice.q, t, 0.03);
+    this.hp.frequency.setTargetAtTime(voice.hp, t, 0.04);
+    this.raspF.frequency.setTargetAtTime(voice.raspHz, t, 0.03);
+    this.raspG.gain.setTargetAtTime(voice.rasp, t, 0.03);
+    this.body.gain.setTargetAtTime(voice.body, t, 0.04);
+    const alive = o.on !== false;
+    this.bubG.gain.setTargetAtTime(alive ? voice.burble : 0, t, 0.05);
+    this.lfo.frequency.setTargetAtTime(voice.burbleHz, t, 0.05);
+    this.lfoG.gain.setTargetAtTime(alive ? voice.lfo : 0, t, 0.05);
+    const cut = this.shiftT > 0 ? 0.15 : 1; // short fuel cut: the shift crackle sits on top of it
+    const env = !alive ? 0.02 : this.shiftT > 0 ? 0.008 : o.throttle > 0.5 ? 0.05 : 0.03;
+    this.eg.gain.setTargetAtTime(engineGain(o.throttle, rpm, cut, this.voiceDuck || 0, o.on), t, env);
     if (!this.sq) return;
     // squeal: hard cornering, tyre scrub (understeer / wheelspin) and especially a locked wheel under braking
     const targetScrub = o.on ? tyreScrub(o.lat || 0, o.slipAngle || 0, Math.max(o.lock || 0, (o.slip || 0) * 0.85)) : 0;
@@ -229,13 +336,30 @@ export class Audio {
   }
   /** back-compat wrapper */
   engine(v, vTop, throttle, on) { this.drive({ v, vTop, throttle, brake: 0, lat: 0, kerb: false, on }); }
-  /** short upshift "blip" (pitch dip + click) */
-  shiftBlip() {
-    if (!this.ctx) return;
-    const t = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = 'square'; o.frequency.setValueAtTime(260, t); o.frequency.exponentialRampToValueAtTime(110, t + 0.07);
-    g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.1);
+  /** Upshift: a falling harmonic whine plus a short raspy noise crack. Both run into the compressor. */
+  shiftBlip(fromHz, toHz) {
+    if (!this.ctx || !this.comp) return;
+    const t = this.ctx.currentTime, ctx = this.ctx;
+    const duck = this.voiceDuck ? (1 - this.voiceDuck * 0.55) : 1;
+    const top = Math.min(9600, Math.max(90, fromHz * 5.5));
+    const bot = Math.min(9000, Math.max(70, toHz * 4.2));
+    const o = ctx.createOscillator(), og = ctx.createGain();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(top, t);
+    o.frequency.exponentialRampToValueAtTime(Math.min(top, bot), t + 0.07);
+    og.gain.setValueAtTime(0.16 * duck, t);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+    o.connect(og); og.connect(this.comp); o.start(t); o.stop(t + 0.09);
+    if (!this._noiseBuf) return;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    const hp = ctx.createBiquadFilter(), lp = ctx.createBiquadFilter();
+    src.buffer = this._noiseBuf;
+    hp.type = 'highpass'; hp.frequency.value = 1800;
+    lp.type = 'lowpass'; lp.frequency.value = 7400;
+    g.gain.setValueAtTime(0.26 * duck, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.comp);
+    src.start(t); src.stop(t + 0.06);
   }
   beep(freq = 660, dur = 0.15, type = 'square', gain = 0.3) {
     if (!this.ctx) return;
