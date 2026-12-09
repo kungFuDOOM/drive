@@ -19,14 +19,24 @@ describe('homeTicker', () => {
     const out = buildTickerHtml();
     expect(out).toContain('<b class="tk-tag tk-tag-red">LIVE</b>Race of the Day:');
     expect(out).not.toContain('>DAILY<');
-    const ads = out.match(/<span class="tk-item tk-ad"><b class="tk-tag tk-tag-ad">AD<\/b>Your ad here<\/span>/g) || [];
+    const ads = out.match(/<a class="tk-item tk-ad" href="\/contact\.html"><b class="tk-tag tk-tag-ad">AD<\/b>Your ad here<\/a>/g) || [];
     // Two ad slots per run x two runs = 4 total
     expect(ads.length).toBeGreaterThanOrEqual(2);
   });
 
   it('contains no external links and no em or en dashes', () => {
     const out = buildTickerHtml();
-    expect(out).not.toMatch(/<a\b|https?:\/\//i);
+    expect(out).not.toMatch(/https?:\/\//i);
+    const anchors = [...out.matchAll(/<a\b[^>]*>/gi)];
+    expect(anchors.length).toBeGreaterThan(0);
+    for (const [tag] of anchors) {
+      expect(tag).toContain('href="/contact.html"');
+    }
+    const hrefs = [...out.matchAll(/href="([^"]*)"/gi)].map((m) => m[1]);
+    expect(hrefs.length).toBe(anchors.length);
+    for (const href of hrefs) {
+      expect(href).toBe('/contact.html');
+    }
     expect(out).not.toMatch(/[—–]/);
     for (const item of TICKER_ITEMS) {
       expect(item.tag).not.toMatch(/[—–]/);
@@ -52,6 +62,7 @@ describe('home footer and ticker markup', () => {
     const homeFoot = homeFootMatch[0];
     expect(homeFoot).toContain('href="/privacy.html"');
     expect(homeFoot).toContain('href="/terms.html"');
+    expect(homeFoot).toContain('href="/contact.html"');
     expect(homeFoot).toMatch(/href="https:\/\/github\.com\/kungFuDOOM\/drive"[^>]*target="_blank"[^>]*rel="noopener"/);
     expect(homeFoot).not.toMatch(/pok[eé]mon/i);
     expect(homeFoot).not.toMatch(/[—–]/);

@@ -1366,7 +1366,23 @@ body.touch.pit-box #voiceCaption {
   white-space: nowrap;
   border-right: 1px solid rgba(244, 239, 226, .22);
 }
-.home-ticker .tk-ad { color: var(--gold); }
+.home-ticker a.tk-item {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.home-ticker a.tk-item:hover {
+  color: var(--gold);
+}
+.home-ticker a.tk-item:focus-visible {
+  color: var(--gold);
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.home-ticker .tk-ad,
+.home-ticker a.tk-item.tk-ad { color: var(--gold); }
 .home-ticker .tk-tag {
   display: inline-block;
   padding: 3px 6px 2px;
