@@ -1781,8 +1781,9 @@ function frame(now) {
     mmTimer -= rawDt; if (mmOn && mmTimer <= 0) { drawMinimap(); mmTimer = 1 / 30; } // 30 Hz is plenty for a 120 px map
   }
   updateBroadcast(state === 'paused' || (race && !race.solo && !intro && race.phase === 'countdown') ? 0 : Math.min(rawDt, 2));
-  // Pause, menus and results have no live throttle. The grid intro still idles through raceFeel.
-  if (state !== 'racing' && state !== 'cinematic') audio.engine(0, 1, 0, false);
+  if (state === 'paused') {
+    audio.engine(0, 1, 0, false);
+  }
   if (state !== 'racing') fxSpeed *= 0.8;
   if (state === 'menu' || state === 'daily' || state === 'leaderboard' || state === 'career' || state === 'standings' || state === 'profile') {
     // idle orbit over whichever circuit this screen is showing
