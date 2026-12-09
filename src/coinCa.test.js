@@ -1,13 +1,18 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { fetchCoinCa, renderCoinCa, copyText, shortCa } from './coinCa.js';
+import { fetchCoinCa, renderCoinCa, copyText, shortCa, mountCoinCa } from './coinCa.js';
 import { siteHtml } from './admin/view.js';
 
 const CA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const api = (r) => ({ siteSettings: async () => (r instanceof Error ? Promise.reject(r) : r) });
 const parts = () => {
   const classes = new Set();
-  return { el: { hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, classes, dataset: {} }, addr: { textContent: 'coming soon', setAttribute() {}, removeAttribute() {} }, short: { textContent: '' }, copy: { hidden: true } };
+  return {
+    el: { hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, classes, dataset: {} },
+    addr: { textContent: 'coming soon', setAttribute() {}, removeAttribute() {} },
+    short: { textContent: '', removeAttribute(k) { if (k === 'title') delete this.title; } },
+    copy: { hidden: true, textContent: 'Copy', addEventListener(ev, fn) { this._listeners[ev] = fn; }, _listeners: {} },
+  };
 };
 const sql = fs.readFileSync(new URL('../supabase/migrations/20261209000100_drive_site_settings.sql', import.meta.url), 'utf8');
 
@@ -41,7 +46,10 @@ describe('community coin line', () => {
     const p = parts();
     renderCoinCa(p, CA);
     expect(p.short.textContent).toBe('7xKX…gAsU');
+    expect(p.short.title).toBe(CA);
     expect(p.el.dataset.ca).toBe(CA);
+    renderCoinCa(p, null);
+    expect(p.short.title).toBeUndefined();
   });
   it('copies with the clipboard, else reports failure', async () => {
     const writeText = vi.fn(async () => {});
@@ -49,11 +57,45 @@ describe('community coin line', () => {
     expect(writeText).toHaveBeenCalledWith(CA);
     expect(await copyText(CA, {}, {})).toBe(false);
   });
-  it('home markup is visible with "coming soon" and the setup view hides it', () => {
+  it('mountCoinCa copies full dataset.ca and toggles Copy -> Copied / Copy failed', async () => {
+    vi.useFakeTimers();
+    const origNav = globalThis.navigator;
+    try {
+      const writeText = vi.fn(async () => {});
+      vi.stubGlobal('navigator', { clipboard: { writeText } });
+      const p = parts();
+      await mountCoinCa(p, api({ ok: true, data: { coin_ca: CA } }));
+      expect(p.el.dataset.ca).toBe(CA);
+      await p.copy._listeners.click();
+      expect(writeText).toHaveBeenCalledWith(CA);
+      expect(p.copy.textContent).toBe('Copied');
+      vi.advanceTimersByTime(1500);
+      expect(p.copy.textContent).toBe('Copy');
+
+      vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(async () => { throw new Error('denied'); }) } });
+      await p.copy._listeners.click();
+      expect(p.copy.textContent).toBe('Copy failed');
+      vi.advanceTimersByTime(1500);
+      expect(p.copy.textContent).toBe('Copy');
+    } finally {
+      vi.stubGlobal('navigator', origNav);
+      vi.useRealTimers();
+    }
+  });
+  it('home markup places #coinCa once inside .home-foot with "coming soon" and setup view hides it', () => {
     const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-    expect(html).toMatch(/id="coinCa">/);
-    expect(html).toMatch(/id="coinCaAddr">coming soon</);
-    expect(fs.readFileSync(new URL('./front.css', import.meta.url), 'utf8')).toMatch(/#menu\[data-view="setup"\] \.coin-ca/);
+    expect((html.match(/id="coinCa"/g) || []).length).toBe(1);
+    const homeFootMatch = html.match(/<footer class="home-foot"[\s\S]*?<\/footer>/);
+    expect(homeFootMatch).not.toBeNull();
+    const homeFoot = homeFootMatch[0];
+    expect(homeFoot).toMatch(/id="coinCa"/);
+    expect(homeFoot).toMatch(/id="coinCaAddr">coming soon</);
+    expect(homeFoot).toMatch(/id="coinCaShort"/);
+    expect(homeFoot).toMatch(/id="coinCaCopy"/);
+    const setupFootMatch = html.match(/<footer class="foot"[\s\S]*?<\/footer>/);
+    expect(setupFootMatch).not.toBeNull();
+    expect(setupFootMatch[0]).not.toContain('id="coinCa"');
+    expect(fs.readFileSync(new URL('./front.css', import.meta.url), 'utf8')).toMatch(/#menu\[data-view="setup"\] \.home-foot/);
   });
   it('admin view escapes the address', () => {
     expect(siteHtml('"><script>x</script>')).not.toContain('<script>');

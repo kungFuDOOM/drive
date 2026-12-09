@@ -25,7 +25,10 @@ export function renderCoinCa({ el, addr, short, copy }, ca) {
     addr.textContent = ca || 'coming soon';
     if (ca) { addr.title = ca; addr.setAttribute('aria-label', `Contract address ${ca}`); } else { addr.removeAttribute('title'); addr.removeAttribute('aria-label'); }
   }
-  if (short) short.textContent = ca ? shortCa(ca) : '';
+  if (short) {
+    short.textContent = ca ? shortCa(ca) : '';
+    if (ca) short.title = ca; else short.removeAttribute?.('title');
+  }
   if (ca) el.dataset.ca = ca; else delete el.dataset.ca;
   if (copy) copy.hidden = !ca;
 }
@@ -43,14 +46,14 @@ export async function copyText(text, nav = globalThis.navigator, doc = globalThi
 }
 
 export function mountCoinCa(parts, api) {
-  const { el, addr, copy } = parts;
+  const { el, copy } = parts;
   if (!el) return Promise.resolve();
   let timer;
   copy?.addEventListener('click', async () => {
     const ok = await copyText(el.dataset.ca || '');
-    copy.textContent = ok ? 'COPIED' : 'COPY FAILED';
+    copy.textContent = ok ? 'Copied' : 'Copy failed';
     clearTimeout(timer);
-    timer = setTimeout(() => { copy.textContent = 'COPY'; }, 1500);
+    timer = setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
   });
   return fetchCoinCa(api).then((ca) => renderCoinCa(parts, ca));
 }
