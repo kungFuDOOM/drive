@@ -292,6 +292,7 @@
           <button type="button" class="homecard nav" data-open="race"><b>RACE</b><small>10-CAR RACE</small></button>
           <button type="button" class="homecard nav" data-open="career"><b>CAREER</b><small>FULL SEASON</small></button>
           <button type="button" class="homecard nav" id="profileEntry"><b>PROFILE</b><small>CAR &amp; STATS</small></button>
+          <button type="button" class="homecard nav" id="homeGfxBtn" data-gfx-open aria-haspopup="dialog"><b>GRAPHICS</b><small>QUALITY</small></button>
         </nav>
       </div>
       <div class="stage">
@@ -308,7 +309,7 @@
           <div class="opt" id="rowWeather"><span class="k">WEATHER</span><div class="seg" id="optWeather"><button type="button" class="nav sel" data-v="auto">RAIN?</button><button type="button" class="nav" data-v="dry">DRY</button></div></div>
           <div class="opt" id="rowLine"><span class="k">LINE</span><div class="seg" id="optLine"><button type="button" class="nav sel" data-v="on">ON</button><button type="button" class="nav" data-v="off">OFF</button></div></div>
           <div class="opt" id="rowVibe"><span class="k">VIBE</span><div class="seg" id="optVibe"><button type="button" class="nav" data-v="on">ON</button><button type="button" class="nav sel" data-v="off">OFF</button></div></div>
-          <div class="opt" id="rowGfx"><span class="k">GFX</span><div class="seg" id="optGfx"><button type="button" class="nav" data-v="low">LOW</button><button type="button" class="nav" data-v="medium">MED</button><button type="button" class="nav sel" data-v="high">HIGH</button></div></div>
+          <div class="opt" id="rowGfx"><span class="k">GFX</span><div class="seg" id="optGfx"><button type="button" class="nav" data-v="low">LOW</button><button type="button" class="nav" data-v="medium">MED</button><button type="button" class="nav sel" data-v="high">HIGH</button></div><button type="button" class="mini nav gfx-more" id="setupGfxBtn" data-gfx-open aria-haspopup="dialog" aria-label="Graphics settings">GFX</button></div>
           </div>
           <div class="opt broadcast-row broadcast-settings" id="rowBroadcast">
             <span class="k"><span class="broadcast-long">CINEMA / VOICE</span><span class="broadcast-short" aria-hidden="true">AUDIO</span></span>
@@ -341,11 +342,12 @@
   <div id="voiceCaption" class="hidden" role="status" aria-live="polite" aria-atomic="true" aria-label="Race voice caption">
     <span class="voice-speaker"></span><span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span class="voice-text"></span><span class="voice-sr" aria-live="polite" aria-atomic="true"></span>
   </div>
+  <div id="fpsBadge" class="hidden" aria-hidden="true"></div>
 </div>
 
   <div id="pause" class="screen modal hidden">
     <div class="card"><h2>PAUSED</h2>
-      <div class="btnrow"><button class="btn nav" id="resume-btn">RESUME</button><button class="btn nav" id="pLine">LINE: ON</button><button type="button" class="btn nav" id="pRaceMusic" aria-pressed="true">RACE MUSIC ON</button><button class="btn nav" id="restart-btn">RESTART</button><button class="btn nav" id="finish-btn">FINISH SESSION</button><button class="btn nav" id="pmenu-btn">MENU</button></div>
+      <div class="btnrow"><button class="btn nav" id="resume-btn">RESUME</button><button class="btn nav" id="pLine">LINE: ON</button><button type="button" class="btn nav" id="pRaceMusic" aria-pressed="true">RACE MUSIC ON</button><button id="pGfx" class="btn nav">GRAPHICS</button><button class="btn nav" id="restart-btn">RESTART</button><button class="btn nav" id="finish-btn">FINISH SESSION</button><button class="btn nav" id="pmenu-btn">MENU</button></div>
     </div>
   </div>
 
@@ -628,6 +630,18 @@
       <h3 class="help-heading">About DriveGP</h3>
       <p class="help-copy">DriveGP is a free arcade open-wheel racing game that runs right in your browser with no download required. Jump into a new daily track each day where your best lap goes on the leaderboard, or race a full season across every circuit in career mode. You can customize your car's paint, wheels, helmet, and decals, and play with keyboard, gamepad, or touch controls.</p>
       <button type="button" class="btn nav" id="help-close">CLOSE</button>
+    </div>
+  </div>
+  <div id="gfxModal" class="pop hidden" role="dialog" aria-modal="true" aria-labelledby="gfxTitle">
+    <div class="pop-card gfx-card">
+      <div class="gfx-head">
+        <h2 id="gfxTitle">GRAPHICS</h2>
+      </div>
+      <div class="gfx-rows" id="gfxRows"></div>
+      <div class="gfx-actions">
+        <button type="button" class="btn nav gfx-reset" id="gfxReset">RESET</button>
+        <button type="button" class="btn nav gfx-done" id="gfxDone">DONE</button>
+      </div>
     </div>
   </div>
 </div>

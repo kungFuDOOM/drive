@@ -23,5 +23,8 @@ export function defaultGfx({ touch = false, width = 1280, height = 720 } = {}) {
   return Math.min(width, height) <= 520 || Math.max(width, height) <= 960 ? 'low' : 'medium';
 }
 
-/** Effective pixel ratio: the device's, capped by the preset. */
-export const pixelRatioFor = (dpr, gfx) => Math.max(1, Math.min(dpr || 1, GFX_PRESETS[gfx]?.dprCap ?? 1));
+/** Effective pixel ratio: the device's, capped by the preset or an explicit numeric cap. */
+export const pixelRatioFor = (dpr, gfx) => {
+  const cap = typeof gfx === 'number' ? gfx : (gfx && typeof gfx === 'object' ? gfx.dprCap : GFX_PRESETS[gfx]?.dprCap);
+  return Math.max(1, Math.min(dpr || 1, cap ?? 1));
+};
