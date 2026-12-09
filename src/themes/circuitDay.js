@@ -151,7 +151,7 @@ export function createCircuitDay(styleOverrides) {
   const mats = {};
   const fx = { rain: 0, sat: 1, tint: [1, 1, 1], time: 0, lift: 0 };
   const view = { fogNear: 120, fogFar: 780 };
-  let quality = 2, shadowSize = 2048;
+  let quality = 2, shadowSize = 2048, rainScale = 1, drawScale = 1;
 
   // animated bits
   let extras = null; // theme-specific scenery (S.scenery)
@@ -292,7 +292,8 @@ export function createCircuitDay(styleOverrides) {
     const T = tr, N = T.n, L = T.length, R = rng(tr.seed ?? 7), GH = S.ground.hills;
     prevFog = scene.fog; prevBg = scene.background;
     scene.background = new THREE.Color(S.sky.bot);
-    scene.fog = new THREE.Fog(S.sky.bot, S.fog[0], S.fog[1]);
+    view.fogNear = S.fog[0]; view.fogFar = S.fog[1];
+    scene.fog = new THREE.Fog(S.sky.bot, view.fogNear, view.fogFar * drawScale);
 
     // rolling hills beside the circuit (terrainAt adds them): chosen clear of the road, the pit complex and the sea
     if (GH && GH.n) {
@@ -2103,7 +2104,7 @@ export function createCircuitDay(styleOverrides) {
       const streak = new THREE.BoxGeometry(0.016, 0.95, 0.016);
       streak.translate(0, 0.35, 0); streak.rotateX(0.42);
       rainBits = new THREE.InstancedMesh(keep(streak), keep(new THREE.MeshBasicMaterial({ color: 0xd5e6f6, transparent: true, opacity: 0.45, depthWrite: false })), COUNT);
-      rainBits.frustumCulled = false; rainBits.count = COUNT; rainBits.name = 'rainbits';
+      rainBits.frustumCulled = false; rainBits.count = Math.floor(COUNT * rainScale); rainBits.name = 'rainbits';
       for (let i = 0; i < COUNT; i++) rainData.push({ x: 0, y: -999, z: 0, v: 16 + R() * 14, age: 1 });
       group.add(rainBits);
     }
@@ -2292,7 +2293,7 @@ export function createCircuitDay(styleOverrides) {
     scene.fog.color.copy(sky.material.uniforms.bot.value); scene.background.copy(scene.fog.color);
     // rain pulls the fog in, but never nearer than 250 m: the racing view stays crisp, only the far scenery mists over
     view.fogNear = lerp(S.fog[0], Math.max(Math.min(S.fog[0], 250), S.fog[0] * 0.75), r); view.fogFar = lerp(S.fog[1], S.fog[1] * 0.77, r);
-    scene.fog.near = view.fogNear; scene.fog.far = view.fogFar;
+    scene.fog.near = view.fogNear; scene.fog.far = Math.max(scene.fog.near + 50, view.fogFar * drawScale);
     sun.intensity = lerp(S.sun.intensity, S.sun.rainIntensity, r); setLeafTrans(); hemi.intensity = lerp(S.hemi.intensity, S.night ? S.hemi.intensity * 0.92 : Math.max(S.hemi.intensity, 0.6), r); // overcast: the sky becomes the light
     sun.color.setHex(S.sun.color).lerp(tmpCol.setHex(S.sun.rainColor), r);
     hemi.color.setHex(S.hemi.sky).lerp(tmpCol.setHex(0x93a6c0), r * (S.night ? 0.3 : 1));
@@ -2312,19 +2313,43 @@ export function createCircuitDay(styleOverrides) {
     const t0 = S.fx.tint;
     const gk = S.night ? 0.45 : 1; // night: the lamps and signs keep their colour in the rain
     fx.rain = r; fx.sat = S.fx.sat * (1 - 0.25 * r * gk); fx.tint = [t0[0] * (1 - 0.13 * r * gk), t0[1] * (1 - 0.08 * r * gk), t0[2] * (1 - 0.02 * r * gk)]; // cool and muted, not a blue filter
-    if (splash) splash.visible = r > 0.03;
+    if (splash) { splash.visible = r > 0.03 && rainScale > 0; if (!splash.visible) splash.count = 0; }
     syncEnv();
+  }
+
+  /** Scale ground rain splashes and 3D rainBits count live (0 = off, 0.5 = reduced, 1 = full). */
+  function setRainScale(scale) {
+    rainScale = clamp(Number.isFinite(scale) ? scale : 1, 0, 1);
+    if (splash) {
+      splash.visible = visRain > 0.03 && rainScale > 0;
+      if (!splash.visible) splash.count = 0;
+    }
+    if (rainBits) {
+      const n = Math.floor(rainData.length * rainScale);
+      rainBits.visible = visRain > 0.04 && n > 0;
+      rainBits.count = rainBits.visible ? n : 0;
+    }
+  }
+  /** Scale fog far distance live (near stays >= 250 m at 1.0). */
+  function setDrawScale(scale) {
+    drawScale = clamp(Number.isFinite(scale) ? scale : 1, 0.5, 2);
+    if (scene?.fog) scene.fog.far = Math.max(scene.fog.near + 50, view.fogFar * drawScale);
   }
 
   /** Low tier shadow diet: crowd and tyre walls keep receiving shadow but stop casting (they would be drawn a second time in the shadow pass). */
   function setShadowLite(on) { for (const m of group.userData.lowNoCast || []) m.castShadow = !on; }
-  /** 0 = lowest (fewer props) .. 2 = full; `size` = sun shadow map resolution of the graphics preset */
+  /** 0 = lowest (fewer props) .. 2 = full; `size` = sun shadow map resolution (0 disables sun shadows) */
   function setQuality(level, size = quality >= 2 ? 2048 : 1024, radius = null) {
     quality = clamp(Math.round(level), 0, 2);
     if (!scene) return;
-    sun.shadow.radius = radius ?? [1, 2, 2.5][quality]; // PCF penumbra in texels: the tight chase frustum keeps texels ~4-10 cm
-    sun.castShadow = true; // soft PCF shadows on every preset; Low just uses a smaller map
-    if (size !== shadowSize) { shadowSize = size; sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    if (size <= 0) {
+      sun.castShadow = false;
+      if (shadowSize !== 0) { shadowSize = 0; sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    } else {
+      sun.shadow.radius = radius ?? [1, 2, 2.5][quality]; // PCF penumbra in texels: the tight chase frustum keeps texels ~4-10 cm
+      sun.castShadow = true; // soft PCF shadows on every preset; Low just uses a smaller map
+      if (size !== shadowSize) { shadowSize = size; sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    }
     const low = quality === 0;
     const trees = group.userData.trees || [];
     if (group.userData.treePool) for (const m of group.userData.treePool) { m.visible = false; m.count = 0; }
@@ -2398,9 +2423,9 @@ export function createCircuitDay(styleOverrides) {
         if (p.instanceColor) p.instanceColor.needsUpdate = true;
       }
     }
-    scene.fog.near = view.fogNear + fxp.dist * 0.9; scene.fog.far = view.fogFar + fxp.dist * 1.6;
+    scene.fog.near = view.fogNear + fxp.dist * 0.9; scene.fog.far = Math.max(scene.fog.near + 50, view.fogFar * drawScale + fxp.dist * 1.6);
     // sun follows the focus point; snap to shadow-texel grid in light space so shadows don't shimmer
-    {
+    if (sun.castShadow && shadowSize > 0) {
       const half = fxp.half, texel = (half * 2) / shadowSize, d = sun.userData.dir;
       const fx0 = fxp.sx ?? fxp.x, fz0 = fxp.sz ?? fxp.z; // shadow focus (the chase cam pushes it ahead of the look point)
       _r.crossVectors(_up, d).normalize(); _u.crossVectors(d, _r);
@@ -2411,6 +2436,11 @@ export function createCircuitDay(styleOverrides) {
       const sc = sun.shadow.camera;
       if (sc.right !== half) { sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.updateProjectionMatrix(); }
       sun.shadow.normalBias = texel * 1.4; // ~1.4 texels along the normal: no acne on sloped faces, no peter-panning under cars
+      sun.target.updateMatrixWorld();
+    } else {
+      const d = sun.userData.dir;
+      sun.target.position.set(fxp.x, fxp.y, fxp.z);
+      sun.position.copy(sun.target.position).addScaledVector(d, 300);
       sun.target.updateMatrixWorld();
     }
     // flags
@@ -2431,32 +2461,37 @@ export function createCircuitDay(styleOverrides) {
       gondolas.instanceMatrix.needsUpdate = true;
     }
     // rain splashes
-    if (splash.visible) {
-      const cap = Math.min(splash.userData.cap ?? splash.userData.max, Math.floor(splash.userData.max * smoothstep(0.03, 0.8, visRain)));
+    if (splash && splash.visible) {
+      const baseCap = Math.min(splash.userData.cap ?? splash.userData.max, Math.floor(splash.userData.max * smoothstep(0.03, 0.8, visRain)));
+      const cap = Math.floor(baseCap * rainScale);
       splash.count = cap;
-      const rad = clamp(fxp.dist * 0.55, 22, 90);
-      for (let i = 0; i < cap; i++) {
-        const s = splashData[i]; s.age += dt / s.life;
-        if (s.age >= 1) {
-          s.age -= 1;
-          const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * rad;
-          s.x = fxp.x + Math.cos(a) * r; s.z = fxp.z + Math.sin(a) * r * 0.8;
-          s.y = terrainAt(s.x, s.z, gi) + 0.14;
+      if (cap > 0) {
+        const rad = clamp(fxp.dist * 0.55, 22, 90);
+        for (let i = 0; i < cap; i++) {
+          const s = splashData[i]; s.age += dt / s.life;
+          if (s.age >= 1) {
+            s.age -= 1;
+            const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * rad;
+            s.x = fxp.x + Math.cos(a) * r; s.z = fxp.z + Math.sin(a) * r * 0.8;
+            s.y = terrainAt(s.x, s.z, gi) + 0.14;
+          }
+          const f = Math.min(3, Math.floor(s.age * 4)), sc = [0.35, 0.65, 0.95, 1.2][f] * s.size;
+          _gm.compose(_v.set(s.x, s.y, s.z), _q.identity(), _s.set(sc, 1, sc));
+          splash.setMatrixAt(i, _gm);
         }
-        const f = Math.min(3, Math.floor(s.age * 4)), sc = [0.35, 0.65, 0.95, 1.2][f] * s.size;
-        _gm.compose(_v.set(s.x, s.y, s.z), _q.identity(), _s.set(sc, 1, sc));
-        splash.setMatrixAt(i, _gm);
+        splash.instanceMatrix.needsUpdate = true;
       }
-      splash.instanceMatrix.needsUpdate = true;
     }
     if (rainBits) {
-      const on = visRain > 0.04;
+      const n = Math.floor(rainData.length * rainScale);
+      const on = visRain > 0.04 && n > 0;
       rainBits.visible = on;
+      rainBits.count = on ? n : 0;
       if (on) {
         const rad = clamp((v ? v.dist : 40) * 0.65, 16, 64);
         const fx = v || { x: camera.position.x, y: camera.position.y, z: camera.position.z };
         const inner = 7; // streaks inside this radius fill the lens
-        for (let i = 0; i < rainData.length; i++) {
+        for (let i = 0; i < n; i++) {
           const s = rainData[i];
           s.y -= s.v * dt; s.age += dt;
           const dx = s.x - fx.x, dz = s.z - fx.z;
@@ -2536,5 +2571,5 @@ export function createCircuitDay(styleOverrides) {
     sea = stars = floods = ferris = gondolas = flags = splash = rainBits = headCones = carLights = tailLights = null; rainData = []; visRain = 0; carMeshes = []; group.userData = {};
   }
 
-  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, applyMood, fx, get quality() { return quality; } };
+  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, setRainScale, setDrawScale, applyMood, fx, get quality() { return quality; } };
 }

@@ -12,10 +12,12 @@ import { createLineGuide } from './lineGuideMesh.js';
 import { buildBrakeBoards } from './brakeBoards.js';
 import { lineGuideEnabled } from './racingLine.js';
 import { createTheme } from './themes/index.js';
-import { Input } from './input.js';
+import { Input, PAD } from './input.js';
 import { Audio, musicForState } from './audio.js';
 import { PostFx, buildEnv } from './postfx.js';
-import { GFX_LEVELS, GFX_PRESETS, defaultGfx, normalizeGfx, gfxIndex, pixelRatioFor } from './gfx.js';
+import { GFX_LEVELS, GFX_PRESETS, normalizeGfx, pixelRatioFor } from './gfx.js';
+import { createGfxStore, presetSettings, DETAIL_LEVEL, WEATHER_FX_SCALE, DRAW_DIST_SCALE } from './gfxSettings.js';
+import { createGfxMenu } from './gfxMenu.js';
 import { FrameStats, ShadowCadence } from './perfStats.js';
 import { snapshot, lerpCar, planSteps, STEP } from './interp.js';
 import { QualityGovernor } from './quality.js';
@@ -82,16 +84,26 @@ const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 3200);
 const post = new PostFx(renderer, scene, camera);
 scene.environment = post.env('room');
 
-// graphics quality (Low / Medium / High): saved choice, else auto (Low on phones / small touch screens)
-let gfx = defaultGfx({ touch: isTouch, width: innerWidth, height: innerHeight });
-post.setGfx(gfx);
-// adaptive quality state (prop density / shadow size follow the preset; the governor may only step below it)
-const perf = { level: 2, auto: !navigator.webdriver, fps: 60, gov: new QualityGovernor({ level: 2 }) };
+// graphics settings store (persisted in drive-gfx-v1 with one-time fallback from save.settings.gfx)
+const store = (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage; } catch { return null; } })();
+const gfxEnv = { touch: isTouch, width: innerWidth, height: innerHeight };
+const gfxStore = createGfxStore(store, gfxEnv);
+let gfxSettings = gfxStore.get();
+let gfx = gfxSettings.preset;
+let drawScale = DRAW_DIST_SCALE[gfxSettings.drawDist] ?? 1;
+let rainFxScale = WEATHER_FX_SCALE[gfxSettings.weatherFx] ?? 1;
+let urlAutoLock = false;
+const fpsBadge = $('fpsBadge');
+let fpsBadgeTimer = 0, lastFpsShown = -1;
+post.setConfig(gfxSettings);
+// adaptive quality state (detail level may only step below the user's chosen detail ceiling when autoQuality is on)
+const initDetail = DETAIL_LEVEL[gfxSettings.detail] ?? 2;
+const perf = { level: initDetail, auto: !navigator.webdriver && !!gfxSettings.autoQuality, fps: 60, gov: new QualityGovernor({ level: initDetail, max: initDetail }) };
 const shadowCad = new ShadowCadence();
 let VW = innerWidth, VH = innerHeight, DPR = 1;
 function resize() {
   VW = innerWidth; VH = innerHeight;
-  DPR = pixelRatioFor(window.devicePixelRatio || 1, gfx);
+  DPR = pixelRatioFor(window.devicePixelRatio || 1, gfxSettings.dprCap);
   renderer.setPixelRatio(DPR);
   renderer.setSize(VW, VH, false);
   post.setSize(VW, VH, DPR);
@@ -114,7 +126,6 @@ let director = new BroadcastDirector(), intro = null, voiceTime = 0, captionUnti
 const currentBroadcastOpts = () => ({ ...broadcastSettings(opts) });
 const voiceQueue = new VoiceQueue();
 voice.onCancel = (channel) => director.release(channel, voiceTime);
-const store = (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage; } catch { return null; } })();
 const save = loadSave(store);
 let garage = loadGarage(store);
 let career = loadCareer(store);
@@ -204,6 +215,7 @@ function hideScreens() {
   for (const id of SCREEN_IDS) $(id)?.classList.add('hidden');
   replayUi?.close();
   closeHelp();
+  closeGfxMenu(false);
 }
 function disposeDecor() {
   if (lineGuide) { scene.remove(lineGuide.mesh); lineGuide.mesh.geometry.dispose(); lineGuide.mesh.material.dispose(); lineGuide = null; }
@@ -227,8 +239,7 @@ function setTrack(id, remember = true) {
   track = new Track(def);
   theme = createTheme(def.theme);
   theme.build(scene, track);
-  theme.setQuality(level, GFX_PRESETS[gfx].shadow, GFX_PRESETS[gfx].shadowRadius);
-  theme.applyMood?.(post); setCarEnv(scene.environment);
+  applyThemeGfx(level);
   rebuildMinimap();
   rebuildTrackBox();
   if (remember) opts.track = def.id;
@@ -670,6 +681,7 @@ document.addEventListener('pointerdown', (e) => { if (state !== 'cinematic') ret
 function setPaused(on) {
   if (on && state === 'cinematic') skipIntro();
   if (!race || (state !== 'racing' && state !== 'paused')) return;
+  if (!on) closeGfxMenu(false);
   if (on) { voice.stopAll(); voiceQueue.clear(); }
   state = on ? 'paused' : 'racing'; syncMusic();
   $('pause').classList.toggle('hidden', !on);
@@ -774,7 +786,9 @@ $('optLine').addEventListener('click', (e) => { const b = e.target.closest('butt
 $('optGfx')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) applyGfx(b.dataset.v); });
 $('optVibe')?.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setVibration(b.dataset.v === 'on'); });
 applyVibration();
-applyGfx(normalizeGfx(save.settings?.gfx) || gfx, false);
+if (normalizeGfx(gfxSettings.preset)) opts.gfx = gfxSettings.preset;
+applySettings(gfxSettings, null, false);
+gfxStore.subscribe((next, prev) => applySettings(next, prev, true));
 $('pLine').addEventListener('click', () => setLineGuide(!guideOn()));
 $('start-btn').addEventListener('click', () => { if (opts.mode === 'career') openCareer(); else startRace(); });
 $('team-btn').addEventListener('click', () => showEditor('menu'));
@@ -786,6 +800,13 @@ const FRONT = new Set(['menu', 'daily', 'leaderboard', 'career', 'standings', 'r
 // Pause and results take the gamepad too (retry and finish without touching the screen). Value: the screen's element id.
 const PAD_MODALS = { paused: 'pause', results: 'results' };
 let menuNavUsed = false;
+let gfxMenu = null;
+function gfxMenuOpen() { return !!gfxMenu?.isOpen(); }
+function closeGfxMenu(restoreFocus = false) { return !!gfxMenu?.close(restoreFocus); }
+function openGfxMenu(opener = null) {
+  closeHelp();
+  gfxMenu?.open(opener);
+}
 function helpOpen() { return !$('controls')?.classList.contains('hidden'); }
 function closeHelp() {
   const pop = $('controls');
@@ -794,12 +815,22 @@ function closeHelp() {
   document.querySelectorAll('[data-help]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
 }
 function openHelp() {
+  closeGfxMenu(false);
   $('controls').classList.remove('hidden');
   document.querySelectorAll('[data-help]').forEach((b) => b.setAttribute('aria-expanded', 'true'));
   setMenuFocus($('help-close'), true);
 }
+gfxMenu = createGfxMenu({
+  modal: $('gfxModal'),
+  store: gfxStore,
+  onFocus: (el) => setMenuFocus(el, menuNavUsed),
+  onClose: (ret) => {
+    if (ret && !ret.closest?.('.hidden')) setMenuFocus(ret, menuNavUsed);
+    else if (state === 'paused') setMenuFocus($('pGfx') || $('resume-btn'), menuNavUsed);
+  },
+});
 function navList() {
-  const root = helpOpen() ? $('controls') : $(PAD_MODALS[state] || state);
+  const root = gfxMenuOpen() ? $('gfxModal') : helpOpen() ? $('controls') : $(PAD_MODALS[state] || state);
   if (!root) return [];
   return [...root.querySelectorAll('.nav')].filter((el) => {
     if (el.disabled || el.tabIndex < 0) return false;
@@ -815,13 +846,13 @@ function setMenuFocus(el, ring) {
   try { el.focus({ preventScroll: true }); } catch { /* already detached */ }
 }
 function focusPrimary() {
-  if (!FRONT.has(state) || helpOpen()) return;
+  if (!FRONT.has(state) || helpOpen() || gfxMenuOpen()) return;
   const items = navList();
   const el = ['dailyEntry', 'dailyRace', 'lbBack', 'carRace', 'standBack', 'profileCar', 'start-btn'].map((id) => $(id)).find((n) => n && items.includes(n)) || items[0];
   setMenuFocus(el, false);
 }
 function moveMenuFocus(dir) {
-  if (state === 'leaderboard' && !helpOpen() && (dir === 'up' || dir === 'down')) $('lbScroll').scrollBy({ top: dir === 'up' ? -88 : 88 });
+  if (state === 'leaderboard' && !helpOpen() && !gfxMenuOpen() && (dir === 'up' || dir === 'down')) $('lbScroll').scrollBy({ top: dir === 'up' ? -88 : 88 });
   const items = navList();
   if (!items.length) return;
   let idx = items.indexOf(document.activeElement);
@@ -838,6 +869,7 @@ function moveMenuFocus(dir) {
   items[next < 0 ? idx : next].scrollIntoView?.({ block: 'nearest' });
 }
 function menuBack() {
+  if (gfxMenuOpen()) { closeGfxMenu(true); return; }
   if (helpOpen()) { closeHelp(); setMenuFocus($('help-btn'), menuNavUsed); return; }
   if (state === 'leaderboard') { closeLeaderboard(); return; }
   if (state === 'standings') { career ? showCareer() : showMenu(); return; }
@@ -856,33 +888,53 @@ function applyMenuEdge(edge) {
   if (edge === 'left' || edge === 'right' || edge === 'up' || edge === 'down') { menuNavUsed = true; moveMenuFocus(edge); }
 }
 addEventListener('keydown', (e) => {
-  if (!FRONT.has(state)) return;
+  const gfxOpen = gfxMenuOpen();
+  if (!FRONT.has(state) && !gfxOpen) return;
   const el = document.activeElement;
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
   const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[e.code];
   if (dir) { e.preventDefault(); menuNavUsed = true; moveMenuFocus(dir); return; }
-  if (e.code === 'Escape') { e.preventDefault(); menuBack(); }
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    if (gfxOpen) {
+      input.actions = input.actions.filter((a) => a !== 'pause');
+      closeGfxMenu(true);
+      return;
+    }
+    menuBack();
+  }
 });
 document.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'mouse' || e.pointerType === 'touch') document.querySelectorAll('.is-focus').forEach((n) => n.classList.remove('is-focus'));
 });
 document.addEventListener('click', (e) => {
+  const gfxTrigger = e.target.closest?.('[data-gfx-open], #pGfx');
+  if (gfxTrigger) { openGfxMenu(gfxTrigger); return; }
   if (e.target.closest?.('[data-help]')) { openHelp(); return; }
   if (helpOpen() && e.target.id === 'controls') closeHelp();
 });
 $('help-close').addEventListener('click', closeHelp);
 let padPrev = { up: false, down: false, left: false, right: false, a: false, b: false };
-let padRepeat = 0, padState = '';
+let padRepeat = 0, padState = '', padStartPrev = false;
 function pollFrontPad(now) {
   const entered = state !== padState;
   padState = state;
-  if (!FRONT.has(state) && !PAD_MODALS[state]) { padPrev = { up: false, down: false, left: false, right: false, a: false, b: false }; return; }
+  if (!FRONT.has(state) && !PAD_MODALS[state]) { padPrev = { up: false, down: false, left: false, right: false, a: false, b: false }; padStartPrev = false; return; }
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   const cur = { up: false, down: false, left: false, right: false, a: false, b: false };
+  let startNow = false;
   for (const p of pads) {
     if (!p || !p.connected) continue;
     const s = menuPadState(p);
     for (const k in cur) cur[k] = cur[k] || s[k];
+    if (p.buttons?.[PAD.pause]?.pressed) startNow = true;
+  }
+  const startEdge = !entered && startNow && !padStartPrev;
+  padStartPrev = startNow;
+  if (startEdge && gfxMenuOpen()) {
+    closeGfxMenu(true);
+    padPrev = cur;
+    return;
   }
   // arriving on pause / results mid-drive: buttons already held (D-pad steering) must not act until released
   const edges = entered && PAD_MODALS[state] ? [] : risingEdges(padPrev, cur);
@@ -1232,7 +1284,7 @@ function ensurePreview() {
   if (previewRenderer) return;
   const c = $('liveryCanvas');
   previewRenderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: false });
-  previewRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, GFX_PRESETS[gfx].dprCap));
+  previewRenderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio || 1, gfxSettings.dprCap));
   previewRenderer.toneMapping = THREE.ACESFilmicToneMapping; previewRenderer.toneMappingExposure = 0.95;
   previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
   previewRenderer.shadowMap.enabled = true; previewRenderer.shadowMap.type = THREE.PCFShadowMap;
@@ -1560,7 +1612,10 @@ function handleEvents() {
 }
 function handleActions() {
   for (const a of input.takeActions()) {
-    if (a === 'pause') setPaused(state === 'racing');
+    if (a === 'pause') {
+      if (gfxMenuOpen()) closeGfxMenu(true);
+      else setPaused(state === 'racing');
+    }
     else if (state !== 'racing') continue;
     else if (a === 'camera') toggleCamera();
     else if (a === 'autopilot') setAutopilot(!race.autopilot);
@@ -1636,11 +1691,11 @@ function updateCamera(dt) {
   camera.lookAt(lookV);
   // The sprung rig supplies the motion lag; this small signed roll follows real yaw, never random steering noise.
   camera.rotateZ(clamp((p.signedLatAcc || 0) * 0.00032 + (p.slipAngle || 0) * 0.16, -0.022, 0.022) * nc);
-  camera.fov = (chaseFov + fovKick * 6) * nc + (ovFov + fovKick * 2.5) * no + fFov * nf; camera.near = Math.max(0.5, dist * 0.12 * (1 - nc)); camera.far = 1500 + dist * 3; camera.updateProjectionMatrix();
+  camera.fov = (chaseFov + fovKick * 6) * nc + (ovFov + fovKick * 2.5) * no + fFov * nf; camera.near = Math.max(0.5, dist * 0.12 * (1 - nc)); camera.far = (1500 + dist * 3) * drawScale; camera.updateProjectionMatrix();
   // shadow / fog focus follows what we are looking at
   // chase: a tight preset-sized sun frustum (sharp car shadows) pushed ~35 % of its size ahead of the look point, so it covers
   // what is in view rather than what is behind; overhead / full cams keep their wide frustum
-  const sHalf = GFX_PRESETS[gfx].shadowHalf ?? 70;
+  const sHalf = shadowSpecFor(gfxSettings).half;
   viewInfo.half = clamp(nc * sHalf + no * (portrait ? 125 : 135) + nf * 130, Math.min(60, sHalf), 140);
   _dir.set(lookV.x - posV.x, 0, lookV.z - posV.z);
   const fl = _dir.length(), lead = fl > 1e-3 ? (nc * viewInfo.half * 0.35) / fl : 0;
@@ -1706,24 +1761,110 @@ function syncMeshes(dt, wheelDt = dt) {
 // ---------- adaptive quality: step down render height / MSAA / shadow size / prop density when FPS drops ----------
 const frameStats = new FrameStats();
 let sceneCalls = 0, sceneTris = 0;
+function shadowSpecFor(s) {
+  if (s.shadows === 'off') return { on: false, size: 0, radius: 1, hz: 60, half: 70 };
+  const p = GFX_PRESETS[s.shadows] || GFX_PRESETS.high;
+  return { on: true, size: p.shadow, radius: p.shadowRadius, hz: p.shadowHz || 60, half: p.shadowHalf ?? 70 };
+}
+function applyThemeGfx(level = perf.level) {
+  if (!theme) return;
+  const sh = shadowSpecFor(gfxSettings);
+  theme.setQuality(level, sh.size, sh.radius);
+  theme.setShadowLite?.(level === 0 || gfxSettings.shadows === 'low');
+  theme.setRainScale?.(rainFxScale);
+  theme.setDrawScale?.(drawScale);
+  theme.applyMood?.(post);
+  setCarEnv(scene.environment);
+  if (sh.on) shadowCad.force();
+}
+function syncGfxUi() {
+  if ($('optGfx')) seg('optGfx').forEach((b) => b.classList.toggle('sel', b.dataset.v === gfxSettings.preset));
+  if ($('setupGfxBtn')) $('setupGfxBtn').classList.toggle('sel', gfxSettings.preset === 'custom');
+  if (fpsBadge) {
+    fpsBadge.classList.toggle('hidden', !gfxSettings.showFps);
+    if (gfxSettings.showFps) {
+      const n = Math.round(perf.fps);
+      lastFpsShown = n;
+      fpsBadge.textContent = n + ' FPS';
+      fpsBadgeTimer = 0.25;
+    } else {
+      lastFpsShown = -1;
+    }
+  }
+}
 function setQuality(level) {
-  perf.level = clamp(Math.round(level), 0, gfxIndex(gfx)); perf.gov.level = perf.level; theme.setQuality(perf.level, GFX_PRESETS[gfx].shadow, GFX_PRESETS[gfx].shadowRadius);
-  const tier = GFX_PRESETS[GFX_LEVELS[perf.level]]; // the tier actually running (the governor may sit below the preset)
-  shadowCad.interval = 1 / (tier.shadowHz || 60);
-  theme.setShadowLite?.(perf.level === 0);
+  const detailMax = DETAIL_LEVEL[gfxSettings.detail] ?? 2;
+  perf.level = clamp(Math.round(level), 0, detailMax);
+  perf.gov.level = perf.level;
+  const sh = shadowSpecFor(gfxSettings);
+  theme.setQuality(perf.level, sh.size, sh.radius);
+  const tier = GFX_PRESETS[GFX_LEVELS[perf.level]]; // the detail tier actually running (the governor may sit below detail)
+  const hz = sh.on ? Math.min(sh.hz, tier.shadowHz || 60) : 60;
+  shadowCad.interval = 1 / hz;
+  theme.setShadowLite?.(perf.level === 0 || gfxSettings.shadows === 'low');
   const lod = tier.wheelLod;
   setWheelLod(lod); for (const m of meshes) m.syncWheelLod?.(); ghostMesh?.syncWheelLod?.();
   setBodyLod(tier.bodyLod); for (const m of meshes) m.syncBodyLod?.(); ghostMesh?.syncBodyLod?.();
-  shadowCad.force();
+  if (sh.on) shadowCad.force();
+}
+const isLowTierBloom = (s) => s.bloom === 'low' && s.preset === 'low';
+/** Apply a full graphics settings snapshot live without reload. */
+function applySettings(next, prev = null, syncSave = true) {
+  gfxSettings = next;
+  gfx = next.preset;
+  drawScale = DRAW_DIST_SCALE[next.drawDist] ?? 1;
+  rainFxScale = WEATHER_FX_SCALE[next.weatherFx] ?? 1;
+
+  const detailMax = DETAIL_LEVEL[next.detail] ?? 2;
+  perf.gov.max = detailMax;
+  perf.auto = !navigator.webdriver && !urlAutoLock && !!next.autoQuality;
+
+  const postChanged = !prev || prev.aa !== next.aa || prev.ao !== next.ao || prev.bloom !== next.bloom || isLowTierBloom(prev) !== isLowTierBloom(next);
+  if (postChanged) post.setConfig(next);
+
+  if (!prev || prev.dprCap !== next.dprCap) {
+    resize();
+    if (previewRenderer) previewRenderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio || 1, next.dprCap));
+  }
+
+  if (!prev || prev.detail !== next.detail || (!next.autoQuality && prev.autoQuality)) {
+    setQuality(detailMax);
+  } else if (prev.shadows !== next.shadows) {
+    setQuality(Math.min(perf.level, detailMax));
+  }
+
+  if (!prev || prev.weatherFx !== next.weatherFx) theme?.setRainScale?.(rainFxScale);
+  if (!prev || prev.drawDist !== next.drawDist) {
+    theme?.setDrawScale?.(drawScale);
+    camera.far = 1500 * drawScale;
+    camera.updateProjectionMatrix();
+  }
+  if (postChanged) {
+    theme?.applyMood?.(post);
+    setCarEnv(scene.environment);
+  }
+
+  syncGfxUi();
+
+  if (syncSave) {
+    const presetName = normalizeGfx(next.preset);
+    if (presetName && opts.gfx !== presetName) {
+      opts.gfx = presetName;
+      persistSettings();
+    }
+  }
 }
 /** Graphics quality preset: DPR cap, post chain, shadow size, prop density. Persisted with the other settings. */
 function applyGfx(next, remember = true) {
-  gfx = normalizeGfx(next) || gfx; opts.gfx = gfx;
-  post.setGfx(gfx); resize();
-  perf.gov.max = gfxIndex(gfx); setQuality(gfxIndex(gfx));
-  theme.applyMood?.(post); setCarEnv(scene.environment);
-  if ($('optGfx')) seg('optGfx').forEach((b) => b.classList.toggle('sel', b.dataset.v === gfx));
-  if (remember) persistSettings();
+  const lvl = normalizeGfx(next);
+  if (!lvl) return gfx;
+  if (remember) {
+    const s = gfxStore.applyPreset(lvl);
+    if (gfxSettings.preset !== s.preset) applySettings(s, gfxSettings, true);
+    if (opts.gfx !== lvl) { opts.gfx = lvl; persistSettings(); }
+  } else {
+    applySettings({ ...presetSettings(lvl), showFps: gfxSettings.showFps }, gfxSettings, false);
+  }
   return gfx;
 }
 function watchPerf(dt) {
@@ -1758,7 +1899,7 @@ function frame(now) {
     if (intro) {
       const shot = cutsceneFrame(track, race.player, intro.elapsed, race.mode, opts);
       camera.position.fromArray(shot.position); camera.lookAt(...shot.target);
-      camera.fov = shot.fov; camera.near = 0.3; camera.far = 2200; camera.updateProjectionMatrix();
+      camera.fov = shot.fov; camera.near = 0.3; camera.far = 2200 * drawScale; camera.updateProjectionMatrix();
       $('introShot').textContent = shot.phase === 'flyover' ? 'TRACK FLYOVER' : shot.phase === 'grid' ? 'ON THE GRID' : race.solo ? 'YOUR CHALLENGE' : `YOUR CAR  ·  START P${race.player.pos}`;
       $('introTitleCard').hidden = !shot.reveal;
     }
@@ -1799,7 +1940,7 @@ function frame(now) {
     // idle orbit over whichever circuit this screen is showing
     const t = now / 1000 * 0.08, c = track.at(((t * 300) % track.length));
     camera.position.set(c.x + 40, c.y + 30, c.z + 40); camera.lookAt(c.x, c.y, c.z);
-    camera.fov = 58; camera.near = 0.5; camera.far = 1500; camera.updateProjectionMatrix();
+    camera.fov = 58; camera.near = 0.5; camera.far = 1500 * drawScale; camera.updateProjectionMatrix();
     Object.assign(viewInfo, { x: c.x, y: c.y, z: c.z, sx: c.x, sz: c.z, half: 70, dist: 55 });
     theme.setPit(null);
   } else if (state === 'replay' && replayUi.update(Math.min(rawDt, 0.25), viewInfo)) {
@@ -1814,9 +1955,17 @@ function frame(now) {
   }
   if (state === 'editor') renderPreview();
   theme.update(dt, camera, viewInfo);
-  { const fxo = theme.fx, F = post.fx; F.speed = fxSpeed; F.rain = fxo.rain; F.time = fxo.time; F.sat = fxo.sat; F.tint = fxo.tint; }
+  { const fxo = theme.fx, F = post.fx; F.speed = fxSpeed; F.rain = fxo.rain * rainFxScale; F.time = fxo.time; F.sat = fxo.sat; F.tint = fxo.tint; }
   watchPerf(Math.min(0.5, rawDt));
-  if (perf.level > 0 || shadowCad.due(rawDt)) renderer.shadowMap.needsUpdate = true;
+  if (gfxSettings.showFps && fpsBadge) {
+    fpsBadgeTimer -= rawDt;
+    if (fpsBadgeTimer <= 0) {
+      fpsBadgeTimer = 0.25;
+      const n = Math.round(perf.fps);
+      if (n !== lastFpsShown) { lastFpsShown = n; fpsBadge.textContent = n + ' FPS'; }
+    }
+  }
+  if (gfxSettings.shadows !== 'off' && ((gfxSettings.shadows !== 'low' && perf.level > 0) || shadowCad.due(rawDt))) renderer.shadowMap.needsUpdate = true;
   renderer.info.autoReset = false; renderer.info.reset();
   post.render(rawDt);
   sceneCalls = renderer.info.render.calls; sceneTris = renderer.info.render.triangles;
@@ -1852,8 +2001,8 @@ if (q.get('autostart') === '1') (async () => {
   const cq = q.get('cam'); if (cq) setCamera(cq, true);
 })();
 if (q.get('camlog') === '1') setInterval(() => console.log('camlog', JSON.stringify(camDebug())), 1000);
-if (q.get('q')) { perf.auto = false; setQuality(+q.get('q')); }
-if (q.get('gfx')) { perf.auto = false; applyGfx(q.get('gfx'), false); }
+if (q.get('q')) { urlAutoLock = true; perf.auto = false; setQuality(+q.get('q')); }
+if (q.get('gfx')) { urlAutoLock = true; perf.auto = false; applyGfx(q.get('gfx'), false); }
 window.__game = {
   /** hold the editor car at a yaw (radians) and camera height; null = the turntable */
   previewPose: (angle = null, high = null) => { previewAngle = angle; previewHigh = high; previewHold = angle === null ? null : 0; },
@@ -1868,9 +2017,19 @@ window.__game = {
   /** colour line guide (test hook): setLineGuide(on) -> effective state (always false on HARD); lineGuide() -> status {enabled, hard, saved, level, reds, yellows, greens, v} */
   setLineGuide, lineGuide: () => ({ enabled: !!lineGuide?.mesh.visible, allowed: guideOn(), hard: opts.difficulty === 'hard', saved: opts.lineGuide, ...(lineGuide?.status || {}) }),
   setVibration, setGfx: applyGfx, gfx: () => gfx, vibration: () => !!opts.vibration,
+  getGfxSettings: () => ({ ...gfxSettings }),
+  setGfxSettings: (patch) => gfxStore.set(patch),
+  applyGfxPreset: (name) => {
+    const lvl = normalizeGfx(name);
+    if (!lvl) return { ...gfxSettings };
+    const next = gfxStore.applyPreset(lvl);
+    if (gfxSettings.preset !== next.preset) applySettings(next, gfxSettings, true);
+    if (opts.gfx !== lvl) { opts.gfx = lvl; persistSettings(); }
+    return { ...gfxSettings };
+  },
   carFx, boards: () => boards?.plan || [],
   /** frame-time stats over the last ~240 frames: {frames, avgMs, p95Ms, maxMs, fps, spikes, allocBytesPerFrame (-1 if unsupported)} + render size; reset=true clears the window */
-  perfStats: (reset = false) => { const r = { ...frameStats.snapshot(), quality: perf.level, gfx, dpr: DPR, canvas: renderer.domElement.width + 'x' + renderer.domElement.height, drawCalls: sceneCalls, triangles: sceneTris }; if (reset) frameStats.reset(); return r; }, setAutopilot, toggleCamera, setCamera, setQuality, hold: (on = true) => { holdSim = !!on; },
+  perfStats: (reset = false) => { const r = { ...frameStats.snapshot(), quality: perf.level, gfx, settings: { ...gfxSettings }, dpr: DPR, canvas: renderer.domElement.width + 'x' + renderer.domElement.height, drawCalls: sceneCalls, triangles: sceneTris }; if (reset) frameStats.reset(); return r; }, setAutopilot, toggleCamera, setCamera, setQuality, hold: (on = true) => { holdSim = !!on; },
   /** put the player in the pit box in the service state (crew visible, car jacked). hold freezes the sim for screenshots. */
   pitService: (choice = 'dry', serv = 1.2, hold = true) => {
     const p = race.player, T = track, s = T.boxU(p.teamIndex) - 0.6, sw = ((s % T.length) + T.length) % T.length, a = T.at(s, T.boxD(Math.floor(sw / T.ds) % T.n));

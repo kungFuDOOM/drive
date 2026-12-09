@@ -132,7 +132,9 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
 export class PostFx {
   constructor(renderer, scene, camera) {
     this.renderer = renderer; this.scene = scene; this.camera = camera;
-    this.preset = null; this.gfx = null; this.w = 1; this.h = 1; this.dpr = 1;
+    this.preset = null; this.gfx = null; this.config = null; this._topo = null;
+    this.w = 1; this.h = 1; this.dpr = 1;
+    this.ao = null; this.bloom = null; this.grade = null; this.aaPass = null;
     this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0 };
     this.mood = { exposure: 1, bloom: 1, aoBlend: 0.6, contrast: 1.12, sat: 1.1, vignette: 0.18, threshold: 1 };
     this.pmrem = new THREE.PMREMGenerator(renderer); this.envs = {};
@@ -154,46 +156,98 @@ export class PostFx {
     for (const [k, t] of W) { if (W.size <= 3) break; if (t === this.scene.environment || t === tex) continue; (t.renderTarget || t).dispose(); W.delete(k); }
     return tex;
   }
+  /**
+   * Configure AA / AO / Bloom live; only rebuilds the EffectComposer when the pass topology changes.
+   * `cfg`: { aa: 'off'|'fxaa'|'smaa', ao: 'off'|'half'|'full', bloom: 'off'|'low'|'high', preset? }
+   */
+  setConfig(cfg = {}) {
+    const aa = cfg.aa === 'off' || cfg.aa === 'fxaa' || cfg.aa === 'smaa' ? cfg.aa : 'smaa';
+    const ao = cfg.ao === 'off' || cfg.ao === 'half' || cfg.ao === 'full' ? cfg.ao : 'full';
+    const bloom = cfg.bloom === 'off' || cfg.bloom === 'low' || cfg.bloom === 'high' ? cfg.bloom : 'high';
+    const bloomSpec = bloom === 'off'
+      ? null
+      : bloom === 'high'
+        ? GFX_PRESETS.high.bloom
+        : (cfg.preset === 'low' ? GFX_PRESETS.low.bloom : GFX_PRESETS.medium.bloom);
+    const aoScale = ao === 'full' ? 1 : ao === 'half' ? 0.5 : 0;
+    const prev = this.config;
+    const topo = `${ao !== 'off' ? 1 : 0}:${bloom !== 'off' ? 1 : 0}:${aa}`;
+    const sameTopo = !!(this.composer && this._topo === topo);
+    this.config = { aa, ao, bloom, aoScale, bloomSpec };
+    this.preset = {
+      ao: ao === 'off' ? 'none' : 'gtao',
+      aoScale,
+      aa,
+      bloom: bloomSpec,
+      bloomMin: GFX_PRESETS.high.bloomMin,
+    };
+    if (!sameTopo) {
+      this.dispose();
+      this._topo = topo;
+      const r = this.renderer;
+      const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType });
+      this.composer = new EffectComposer(r, rt);
+      this.composer.setPixelRatio(this.dpr);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.ao = null;
+      if (ao !== 'off') {
+        this.ao = new SceneGTAOPass(this.scene, this.camera, this.w, this.h);
+        // small world radius: darkens contacts and creases (car on road, barrier foot, crowd rows), never a screen-wide grey veil
+        this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
+        this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
+        this.ao.blendIntensity = this.mood.aoBlend;
+        this.composer.addPass(this.ao);
+      }
+      this.bloom = null;
+      if (bloomSpec) {
+        this.bloom = new UnrealBloomPass(
+          new THREE.Vector2(Math.max(1, Math.round(this.w * bloomSpec.scale)), Math.max(1, Math.round(this.h * bloomSpec.scale))),
+          bloomSpec.strength, bloomSpec.radius, bloomSpec.threshold,
+        );
+        this.composer.addPass(this.bloom);
+      }
+      this.composer.addPass(new OutputPass()); // ACES filmic + sRGB (reads renderer.toneMapping / toneMappingExposure)
+      this.grade = new ShaderPass(GradeShader); this.composer.addPass(this.grade);
+      this.aaPass = aa === 'smaa' ? new SMAAPass() : aa === 'fxaa' ? new FXAAPass() : null;
+      if (this.aaPass) this.composer.addPass(this.aaPass);
+      this.applySize();
+      this.setMood(this.mood);
+    } else if (!prev || prev.aoScale !== aoScale || prev.bloomSpec !== bloomSpec) {
+      if (this.bloom && bloomSpec) this.bloom.radius = bloomSpec.radius;
+      this.applySize();
+      this.setMood(this.mood);
+    }
+  }
   /** (re)build the pass chain for a quality preset */
   setGfx(gfx) {
-    if (gfx === this.gfx && this.composer) return;
-    this.gfx = gfx; this.preset = GFX_PRESETS[gfx];
-    this.dispose();
-    const p = this.preset, r = this.renderer;
-    const rt = new THREE.WebGLRenderTarget(this.w, this.h, { type: THREE.HalfFloatType });
-    this.composer = new EffectComposer(r, rt);
-    this.composer.setPixelRatio(this.dpr);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.ao = null;
-    if (p.ao === 'gtao') {
-      this.ao = new SceneGTAOPass(this.scene, this.camera, this.w, this.h);
-      // small world radius: darkens contacts and creases (car on road, barrier foot, crowd rows), never a screen-wide grey veil
-      this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
-      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
-      this.ao.blendIntensity = this.mood.aoBlend;
-      this.composer.addPass(this.ao);
-    }
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(this.w * p.bloom.scale, this.h * p.bloom.scale), p.bloom.strength, p.bloom.radius, p.bloom.threshold);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass()); // ACES filmic + sRGB (reads renderer.toneMapping / toneMappingExposure)
-    this.grade = new ShaderPass(GradeShader); this.composer.addPass(this.grade);
-    this.aaPass = p.aa === 'smaa' ? new SMAAPass() : new FXAAPass();
-    this.composer.addPass(this.aaPass);
-    this.applySize();
-    this.setMood(this.mood);
+    const p = GFX_PRESETS[gfx] || GFX_PRESETS.high;
+    this.gfx = gfx;
+    this.setConfig({
+      preset: gfx,
+      aa: p.aa,
+      ao: p.ao === 'none' ? 'off' : p.aoScale < 1 ? 'half' : 'full',
+      bloom: p.bloom.scale >= 1 ? 'high' : 'low',
+    });
   }
   /** css-pixel size + device pixel ratio (already capped) */
   setSize(w, h, dpr) { this.w = Math.max(1, w); this.h = Math.max(1, h); this.dpr = dpr; if (this.composer) { this.composer.setPixelRatio(dpr); this.applySize(); } }
   applySize() {
     this.composer.setSize(this.w, this.h);
-    if (this.ao && this.preset.aoScale < 1) { const s = this.preset.aoScale, pw = Math.round(this.w * this.dpr * s), ph = Math.round(this.h * this.dpr * s); this.ao.setSize(pw, ph); this.ao.gtaoRenderTarget.setSize(pw, ph); this.ao.pdRenderTarget.setSize(pw, ph); this.ao.normalRenderTarget.setSize(pw, ph); }
+    if (this.ao && this.preset.aoScale < 1) {
+      const s = this.preset.aoScale, pw = Math.max(1, Math.round(this.w * this.dpr * s)), ph = Math.max(1, Math.round(this.h * this.dpr * s));
+      this.ao.setSize(pw, ph);
+    }
+    if (this.bloom && this.preset.bloom && this.preset.bloom.scale < 1) {
+      const s = this.preset.bloom.scale, pw = Math.max(1, Math.round(this.w * this.dpr * s)), ph = Math.max(1, Math.round(this.h * this.dpr * s));
+      this.bloom.setSize(pw, ph);
+    }
     this.grade.uniforms.res.value.set(this.w * this.dpr, this.h * this.dpr);
   }
   /** per-theme look: exposure, bloom strength multiplier, AO blend and display grade (saturation / contrast / vignette) */
   setMood(m = {}) {
     const M = this.mood = { ...this.mood, ...m };
     this.renderer.toneMappingExposure = M.exposure;
-    if (this.bloom) { this.bloom.strength = this.preset.bloom.strength * M.bloom; this.bloom.enabled = this.bloom.strength >= (this.preset.bloomMin ?? 0); this.bloom.threshold = this.preset.bloom.threshold * (M.threshold ?? 1) / Math.max(0.05, M.exposure); }
+    if (this.bloom && this.preset?.bloom) { this.bloom.strength = this.preset.bloom.strength * M.bloom; this.bloom.enabled = this.bloom.strength >= (this.preset.bloomMin ?? 0); this.bloom.threshold = this.preset.bloom.threshold * (M.threshold ?? 1) / Math.max(0.05, M.exposure); }
     if (this.ao) this.ao.blendIntensity = M.aoBlend;
     if (this.grade) { const U = this.grade.uniforms; U.contrast.value = M.contrast; U.vignette.value = M.vignette; }
   }
@@ -206,6 +260,6 @@ export class PostFx {
     if (!this.composer) return;
     for (const p of this.composer.passes) p.dispose?.();
     this.composer.renderTarget1.dispose(); this.composer.renderTarget2.dispose();
-    this.composer = null;
+    this.composer = null; this.ao = null; this.bloom = null; this.grade = null; this.aaPass = null; this._topo = null;
   }
 }

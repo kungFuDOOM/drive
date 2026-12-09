@@ -988,3 +988,269 @@ body.touch.pit-box #voiceCaption {
   #editor .ed-pane { gap: 5px; }
   #editor .swatch { width: 30px; height: 30px; }
 }
+
+/* ---- live FPS badge (toggled by showFps graphics setting) ---- */
+#fpsBadge {
+  position: absolute;
+  top: calc(var(--sa-t) + 6px);
+  right: calc(var(--sa-r) + 6px);
+  z-index: 20;
+  pointer-events: none;
+  user-select: none;
+  font-family: "DrivePixel", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-weight: 400;
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .06em;
+  color: #ffe14a;
+  background: rgba(8, 12, 20, .72);
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 5px;
+  padding: 4px 6px 3px;
+  text-shadow: 1px 1px 0 #000;
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ---- Graphics settings entry points & modal (#gfxModal) ---- */
+#menu .home-modes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+#menu #homeGfxBtn {
+  border-color: var(--gold);
+}
+#menu #homeGfxBtn b {
+  color: var(--gold);
+}
+#menu #setupGfxBtn {
+  flex: 0 0 auto;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+  font-weight: 400;
+  font-size: 10px;
+  letter-spacing: .05em;
+  color: var(--gold);
+  background: var(--blue);
+  border: 2px solid var(--gold);
+  box-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#menu #setupGfxBtn.sel {
+  background: linear-gradient(180deg, #3c3420 0%, #221c10 100%);
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgba(255, 225, 74, .4);
+}
+@media (min-width: 1100px) and (min-height: 640px) {
+  #menu #setupGfxBtn { min-height: 48px; font-size: 11px; padding: 0 10px; }
+}
+
+#gfxModal.pop {
+  z-index: 12;
+  background: rgba(6, 10, 16, .74);
+  backdrop-filter: blur(4px);
+  font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+  font-weight: 400;
+}
+#gfxModal .pop-card {
+  width: min(640px, 100%);
+  max-height: calc(100vh - var(--sa-t) - var(--sa-b) - 24px);
+  max-height: calc(100dvh - var(--sa-t) - var(--sa-b) - 24px);
+  background: rgba(10, 16, 26, .96);
+  border: 2px solid var(--gold);
+  box-shadow: 6px 6px 0 #000, 0 18px 40px rgba(0, 0, 0, .55);
+  padding: 14px 16px;
+  gap: 10px;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+#gfxModal .gfx-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid rgba(255, 225, 74, .42);
+}
+#gfxModal #gfxTitle {
+  margin: 0;
+  color: var(--gold);
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 18px;
+  letter-spacing: .1em;
+  text-shadow: 2px 2px 0 #000;
+}
+#gfxModal .gfx-rows {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 4px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gold) transparent;
+}
+#gfxModal .gfx-rows,
+#gfxModal .gfx-rows * {
+  touch-action: pan-y;
+}
+#gfxModal .gfx-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+}
+#gfxModal .gfx-row .k {
+  flex: 0 0 185px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: .04em;
+  color: #cfe6ff;
+  text-shadow: 1px 1px 0 #000;
+  text-align: left;
+}
+#gfxModal .gfx-tag {
+  display: inline-block;
+  padding: 2px 5px;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: .08em;
+  color: #fff;
+  background: var(--red);
+  border: 1px solid #fff;
+  box-shadow: 2px 2px 0 var(--red-d);
+}
+#gfxModal .seg {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+}
+#gfxModal .seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 6px;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 11px;
+  letter-spacing: .04em;
+  color: #e7f1fb;
+  background: #121c2a;
+  border: 2px solid #6e88a4;
+  box-shadow: 2px 2px 0 #000;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#gfxModal .seg button.sel {
+  background: linear-gradient(180deg, #3c3420 0%, #221c10 100%);
+  color: var(--gold);
+  border-color: var(--gold);
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgba(255, 225, 74, .4);
+}
+#gfxModal .gfx-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 2px solid rgba(255, 225, 74, .32);
+}
+#gfxModal .gfx-actions .btn {
+  align-self: auto;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 12px;
+  letter-spacing: .08em;
+  min-height: 42px;
+  min-width: 108px;
+  padding: 0 16px;
+}
+#gfxModal #gfxReset {
+  background: var(--blue);
+  border-color: #8aa4be;
+  box-shadow: 3px 3px 0 #000;
+  color: #e7f1fb;
+}
+#gfxModal #gfxDone {
+  background: var(--red);
+  border-color: #fff;
+  box-shadow: 3px 3px 0 var(--red-d);
+  color: #fff;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  #menu .home-modes { gap: 5px; }
+  #menu .homecard { padding: 4px 2px; }
+  #menu .homecard b { font-size: 11px; letter-spacing: .02em; }
+  #menu .homecard small { font-size: 8px; letter-spacing: .01em; }
+  #menu #setupGfxBtn { min-height: 40px; min-width: 44px; padding: 0 6px; }
+  #gfxModal.pop {
+    padding: calc(var(--sa-t) + 8px) calc(var(--sa-r) + 8px) calc(var(--sa-b) + 8px) calc(var(--sa-l) + 8px);
+  }
+  #gfxModal .pop-card {
+    width: 100%;
+    max-height: calc(100vh - var(--sa-t) - var(--sa-b) - 16px);
+    max-height: calc(100dvh - var(--sa-t) - var(--sa-b) - 16px);
+    padding: 10px;
+    gap: 8px;
+  }
+  #gfxModal #gfxTitle { font-size: 16px; }
+  #gfxModal .gfx-rows { gap: 7px; }
+  #gfxModal .gfx-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 0;
+  }
+  #gfxModal .gfx-row .k {
+    flex: 0 0 auto;
+    font-size: 10px;
+  }
+  #gfxModal .seg button {
+    min-height: 38px;
+    font-size: 10px;
+    padding: 0 4px;
+  }
+  #gfxModal .gfx-actions .btn {
+    flex: 1 1 0;
+    min-height: 42px;
+    font-size: 11px;
+  }
+}
+@media (max-aspect-ratio: 1/1) and (max-height: 700px) {
+  #menu #setupGfxBtn { min-height: 36px; }
+}
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) {
+  #gfxModal.pop {
+    padding: calc(var(--sa-t) + 6px) calc(var(--sa-r) + 10px) calc(var(--sa-b) + 6px) calc(var(--sa-l) + 10px);
+  }
+  #gfxModal .pop-card {
+    width: min(740px, 100%);
+    max-height: calc(100vh - var(--sa-t) - var(--sa-b) - 12px);
+    max-height: calc(100dvh - var(--sa-t) - var(--sa-b) - 12px);
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  #gfxModal .gfx-head { padding-bottom: 4px; }
+  #gfxModal #gfxTitle { font-size: 14px; }
+  #gfxModal .gfx-rows { gap: 4px; }
+  #gfxModal .gfx-row { min-height: 30px; gap: 8px; }
+  #gfxModal .gfx-row .k { flex: 0 0 165px; font-size: 10px; }
+  #gfxModal .seg button { min-height: 30px; font-size: 10px; padding: 0 4px; }
+  #gfxModal .gfx-actions { padding-top: 6px; }
+  #gfxModal .gfx-actions .btn { min-height: 34px; font-size: 11px; min-width: 96px; }
+}
