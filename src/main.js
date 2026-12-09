@@ -42,6 +42,7 @@ import { focusMove, menuPadState, risingEdges } from './menuNav.js';
 import './front.css';
 import './daily/daily.css';
 import { createDailyUi } from './daily/ui.js';
+import { mountCoinCa } from './coinCa.js';
 import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
 import { dailyTracks } from './tracks/daily/index.js';
 import { createOfficialRuns, getOfficial, lapCounts } from './daily/official.js';
@@ -389,6 +390,7 @@ $('setupBack').addEventListener('click', () => showMenu());
 
 // ---------- daily ----------
 const ghostTrackId = () => (dailyRun ? dailyGhostId(dailyRun.dayId) : track.id);
+mountCoinCa({ el: $('coinCa'), addr: $('coinCaAddr'), copy: $('coinCaCopy') });
 const dailyUi = createDailyUi({
   $, getSave: () => dailySave, onPlay: (id) => startDaily(id),
   onDayChange: () => { if (state === 'daily') showDaily(); else if (state === 'leaderboard') showLeaderboard(); else if (state === 'menu') dailyUi.refreshBoard(); },

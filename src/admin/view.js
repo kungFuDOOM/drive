@@ -44,6 +44,13 @@ export function runsHtml(dayId, rows, names) {
     'No runs for this day.')}`;
 }
 
+/** ca: the current coin contract address, or null when none is set (the home screen line is then hidden). */
+export const siteHtml = (ca) => `<h2>Community coin</h2>
+  <p>Current CA: ${ca ? `<code>${esc(ca)}</code>` : '<em>not set (hidden on the home screen)</em>'}</p>
+  <p><label>Contract address (Solana) <input data-ca size="48" maxlength="64" autocomplete="off" spellcheck="false" value="${esc(ca ?? '')}"></label>
+  <button class="btn" data-site="save">Save</button> <button class="btn" data-site="clear"${ca ? '' : ' disabled'}>Clear</button></p>
+  <p class="note" data-site-msg role="status">The home screen shows this line only while an address is set. Changes are live immediately.</p>`;
+
 export const logHtml = (rows) => table(['When (Pacific)', 'By', 'Did', 'Day', 'Run', 'Detail'],
   rows.map((l) => `<tr><td>${esc(clock(l.at))}</td><td>${esc(l.by)}</td><td>${esc(l.action)}</td><td>${esc(l.day_id ?? '')}</td><td>${esc(l.run_id ?? '')}</td><td>${esc(l.detail ?? '')}</td></tr>`),
   'No admin actions yet.');
