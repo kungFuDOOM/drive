@@ -6,7 +6,7 @@ import { siteHtml } from './admin/view.js';
 const CA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const api = (r) => ({ siteSettings: async () => (r instanceof Error ? Promise.reject(r) : r) });
 const parts = () => ({ el: { hidden: true }, addr: { textContent: '' } });
-const sql = fs.readFileSync(new URL('../supabase/migrations/20261209000000_drive_site_settings.sql', import.meta.url), 'utf8');
+const sql = fs.readFileSync(new URL('../supabase/migrations/20261209000100_drive_site_settings.sql', import.meta.url), 'utf8');
 
 describe('community coin line', () => {
   it('stays hidden for null, empty, bad and failed replies', async () => {

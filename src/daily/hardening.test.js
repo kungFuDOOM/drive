@@ -12,6 +12,9 @@ const sql = fs.readdirSync(dir).filter((f) => f.endsWith('.sql')).sort().map((f)
 const latest = (re) => new Map([...sql.matchAll(re)].map((m) => [m[1], m.slice(2)])); // a later migration's row wins
 
 describe('the server’s daily schedule', () => {
+  it('starts the new daily maps on 2026-12-09 with tidewall', () => {
+    expect(dailyMap('2026-12-09').trackId).toBe('tidewall');
+  });
   it('matches schedule.js on every day', () => {
     const rows = latest(/^\s*\('(\d{4}-\d{2}-\d{2})', '(\w+)', '(\w+)'\)/gm);
     for (let id = FIRST_DAILY_DAY; id <= '2027-12-31'; id = addDays(id, 1)) {
