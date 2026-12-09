@@ -47,7 +47,7 @@ import { dailyMap, isPlayable, loadDayTrack } from './daily/schedule.js';
 import { dailyTracks } from './tracks/daily/index.js';
 import { createOfficialRuns, getOfficial, lapCounts } from './daily/official.js';
 import { DAILY_RULES, applyTwist } from './daily/rules.js';
-import { loadDailySave, persistDailySave, switchOfficial, clearDailyData, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
+import { loadDailySave, persistDailySave, switchOfficial, clearDailyData, applyLaunchReset, dailyTimerSeed, recordDailyLap, dailyGhostId, pruneDailyGhosts } from './daily/progress.js';
 import { lapRows, officialView, runSummary, twistLabel } from './daily/view.js';
 import { createDailyApi } from './daily/api.js';
 import { loadPlayer } from './daily/identity.js';
@@ -138,6 +138,7 @@ let snapCam = false; // next camera update converges fully (instant switches / s
 let holdSim = false; // test hook: freeze the simulation (screenshots)
 let state = 'menu', finishedShown = false, goal = null, goalBefore = null;
 const dailySave = loadDailySave(store);
+applyLaunchReset(store, dailySave); // Daily #1: forget this device's old daily records, once
 let dailyRun = null; // the daily run being driven: { dayId, trackId, twist, lapStartedAt, counted: per completed lap, sent: the newest best lap's submitter entry, improved }
 const dailyApi = createDailyApi(), dailyPlayer = loadPlayer(store);
 const dailySubmitter = createSubmitter({ api: dailyApi, player: dailyPlayer, onAnswer: (e) => officialRuns.answered(e), livery: () => carLivery() });

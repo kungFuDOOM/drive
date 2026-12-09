@@ -44,9 +44,15 @@ export const FIXED_DAYS = [
   { day: '2027-01-06', trackId: 'mesaswitch' },
 ];
 
-/** Daily #1. */
+/** The first day the server's daily schedule was filled from (tools/gen-daily-schedule-sql.mjs). Not the Daily number. */
 export const FIRST_DAILY_DAY = '2026-11-27';
-export const dailyNumber = (id) => dayNumber(id) - dayNumber(FIRST_DAILY_DAY) + 1;
+
+/**
+ * Launch day: Daily #1 is 2026-12-09 (Pacific), the day the daily restarted with the new maps and every
+ * earlier race record was wiped. Days before it are pre-launch: they have no Daily number and cannot be raced.
+ */
+export const LAUNCH_DAY = '2026-12-09';
+export const dailyNumber = (id) => dayNumber(id) - dayNumber(LAUNCH_DAY) + 1;
 
 /** Daily twists. `rain`: starts on a wet track, player on wet tyres. */
 export const TWISTS = {
@@ -99,15 +105,17 @@ export function dailyMap(id, rotations = ROTATIONS, fixed = FIXED_DAYS) {
   return { dayId: id, trackId, twist: usual };
 }
 
-/** The playable past days, newest first (today is not included). */
+/** The playable past days, newest first (today is not included). Never reaches back before launch day. */
 export function pastMaps(todayId, count = PAST_DAYS) {
-  return Array.from({ length: count }, (_, i) => dailyMap(addDays(todayId, -(i + 1))));
+  const since = dayNumber(todayId) - dayNumber(LAUNCH_DAY);
+  const n = Math.max(0, Math.min(count, since));
+  return Array.from({ length: n }, (_, i) => dailyMap(addDays(todayId, -(i + 1))));
 }
 
-/** Today and the previous PAST_DAYS days can be raced; the future cannot. */
+/** Today and the previous PAST_DAYS days can be raced, but never a day before launch; the future cannot. */
 export function isPlayable(id, todayId) {
   const age = dayNumber(todayId) - dayNumber(id);
-  return age >= 0 && age <= PAST_DAYS;
+  return age >= 0 && age <= PAST_DAYS && id >= LAUNCH_DAY;
 }
 
 /**

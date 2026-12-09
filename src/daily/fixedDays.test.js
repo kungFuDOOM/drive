@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { addDays } from './date.js';
-import { FIRST_DAILY_DAY, FIXED_DAYS, ROTATIONS, TWISTS, dailyMap, dailyNumber, isPlayable, loadDayTrack, pastMaps } from './schedule.js';
+import { FIRST_DAILY_DAY, FIXED_DAYS, ROTATIONS, TWISTS, dailyMap, dailyNumber, LAUNCH_DAY, isPlayable, loadDayTrack, pastMaps } from './schedule.js';
 import { dailyView } from './view.js';
 import { defaultDailySave } from './progress.js';
 import { DAILY_ONLY_TRACKS, createDailyTracks } from '../tracks/daily/index.js';
@@ -35,9 +35,12 @@ describe('fixed daily maps', () => {
     }
   });
 
-  it('numbers days from the first daily', () => {
-    expect(dailyNumber(FIRST_DAILY_DAY)).toBe(1);
-    expect(dailyNumber(addDays(FIRST_DAILY_DAY, 40))).toBe(41);
+  it('numbers days from launch day: 2026-12-09 is Daily #1', () => {
+    expect(LAUNCH_DAY).toBe('2026-12-09');
+    expect(dailyNumber(LAUNCH_DAY)).toBe(1);
+    expect(dailyNumber('2026-12-10')).toBe(2);
+    expect(dailyNumber(addDays(LAUNCH_DAY, 40))).toBe(41);
+    expect(dailyNumber('2026-12-08')).toBe(0); // pre-launch: no number
   });
 });
 

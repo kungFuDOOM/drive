@@ -81,6 +81,7 @@ export function createDailyUi({ $, getSave, onPlay, onDayChange, api, player, of
     const focused = document.activeElement?.closest?.('#dailyPast button')?.dataset.day;
     $('dailyPast').innerHTML = v.past.map((d) => `<li><button type="button" class="dayrow nav" data-day="${d.dayId}"><span class="d-date">${esc(d.date)}</span><span class="d-track">${esc(d.track)}</span><span class="d-meta"><span class="d-twist" data-twist="${d.twist}">${esc(d.twistLabel)}</span><span class="d-unofficial">UNOFFICIAL</span></span><span class="d-best${d.best ? '' : ' none'}">${d.best || 'not raced'}</span></button></li>`).join('');
     if (focused) $('dailyPast').querySelector(`[data-day="${focused}"]`)?.focus({ preventScroll: true });
+    $('dailyPast').closest('.daily-past')?.classList.toggle('hidden', v.past.length === 0); // no past days before launch
     fetchTracks([t, ...v.past]);
     tick();
   }

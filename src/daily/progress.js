@@ -37,6 +37,7 @@ export function switchOfficial(save, fromId, toId) {
  * account's. Time Trial, career and settings saves are left alone. `save` (the live object) is emptied in place.
  */
 export function clearDailyData(storage, save) {
+  for (const key of Object.keys(save)) delete save[key];
   Object.assign(save, defaultDailySave());
   const prefix = ghostStorageKey('daily', '');
   try {
@@ -109,4 +110,27 @@ export function pruneDailyGhosts(storage, todayId) {
     for (const key of stale) storage.removeItem(key);
   } catch { /* storage unavailable */ }
   return stale.length;
+}
+
+/**
+ * Launch (Daily #1, 2026-12-09): every daily race record was wiped on the server, today's included. A device that
+ * still holds daily bests, server times or a streak would show them, and a pending lap could be sent back to the
+ * empty board, so once per device the daily save and the daily ghosts are reset on its first visit after launch.
+ * Time Trial, career, garage, player identity and settings saves are left alone.
+ */
+export const LAUNCH_RESET_KEY = 'drive-daily-launch-reset-2026-12-09';
+export function applyLaunchReset(storage, save) {
+  try {
+    if (!storage || storage.getItem(LAUNCH_RESET_KEY)) return false;
+  } catch { return false; }
+  for (const key of Object.keys(save)) delete save[key]; // officialBy set aside for another player id goes too
+  Object.assign(save, defaultDailySave());
+  const prefix = ghostStorageKey('daily', '');
+  try {
+    const keys = [DAILY_SAVE_KEY];
+    for (let i = 0; i < storage.length; i++) if (storage.key(i)?.startsWith(prefix)) keys.push(storage.key(i));
+    for (const key of keys) storage.removeItem(key);
+    storage.setItem(LAUNCH_RESET_KEY, '1');
+  } catch { /* storage unavailable */ }
+  return true;
 }

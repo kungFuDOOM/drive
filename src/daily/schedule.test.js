@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { addDays } from './date.js';
-import { PAST_DAYS, ROTATIONS, TWISTS, dailyMap, isPlayable, pastMaps } from './schedule.js';
+import { LAUNCH_DAY, PAST_DAYS, ROTATIONS, TWISTS, dailyMap, isPlayable, pastMaps } from './schedule.js';
 import { TRACK_IDS } from '../tracks/index.js';
 
 const run = (from, n, rotations) => Array.from({ length: n }, (_, i) => dailyMap(addDays(from, i), rotations));
@@ -71,17 +71,26 @@ describe('no repeats until the pool cycles', () => {
 
 describe('past days', () => {
   it('lists the 14 previous days, newest first, with the maps those days had', () => {
-    const past = pastMaps('2026-11-05');
+    const past = pastMaps('2026-12-30');
     expect(past).toHaveLength(PAST_DAYS);
-    expect(past[0].dayId).toBe('2026-11-04');
-    expect(past.at(-1).dayId).toBe('2026-10-22');
+    expect(past[0].dayId).toBe('2026-12-29');
+    expect(past.at(-1).dayId).toBe('2026-12-16');
     for (const m of past) expect(m).toEqual(dailyMap(m.dayId));
   });
 
-  it('allows today and the last 14 days only', () => {
-    expect(isPlayable('2026-11-27', '2026-11-27')).toBe(true);
-    expect(isPlayable('2026-11-13', '2026-11-27')).toBe(true);
-    expect(isPlayable('2026-11-12', '2026-11-27')).toBe(false);
-    expect(isPlayable('2026-11-28', '2026-11-27')).toBe(false);
+  it('never lists a day before launch (Daily #1 is 2026-12-09)', () => {
+    expect(pastMaps(LAUNCH_DAY)).toEqual([]);
+    expect(pastMaps('2026-12-10').map((m) => m.dayId)).toEqual(['2026-12-09']);
+    expect(pastMaps('2026-12-12').map((m) => m.dayId)).toEqual(['2026-12-11', '2026-12-10', '2026-12-09']);
+  });
+
+  it('allows today and the last 14 days only, never a day before launch', () => {
+    expect(isPlayable('2026-12-20', '2026-12-20')).toBe(true);
+    expect(isPlayable('2026-12-09', '2026-12-20')).toBe(true);
+    expect(isPlayable('2026-12-08', '2026-12-20')).toBe(false);
+    expect(isPlayable('2026-12-21', '2026-12-20')).toBe(false);
+    expect(isPlayable(LAUNCH_DAY, LAUNCH_DAY)).toBe(true);
+    expect(isPlayable('2026-12-08', LAUNCH_DAY)).toBe(false);
+    expect(isPlayable('2026-12-08', '2026-12-15')).toBe(false);
   });
 });
