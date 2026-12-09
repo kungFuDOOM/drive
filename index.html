@@ -268,11 +268,6 @@
         </div>
         <button type="button" class="iconbtn nav" id="help-btn" data-help aria-expanded="false" aria-label="Controls">?</button>
       </header>
-      <div class="coin-ca" id="coinCa">
-        <span class="coin-ca-tag">CA</span>
-        <span class="coin-ca-value"><span class="coin-ca-full" id="coinCaAddr">coming soon</span><span class="coin-ca-short" id="coinCaShort" aria-hidden="true"></span></span>
-        <button type="button" class="coin-ca-copy nav" id="coinCaCopy" hidden aria-label="Copy the community coin contract address">COPY</button>
-      </div>
       <div class="home">
         <div class="hero-card">
         <button type="button" class="hero nav" id="dailyEntry">
@@ -295,6 +290,19 @@
           <button type="button" class="homecard nav" id="homeGfxBtn" data-gfx-open aria-haspopup="dialog"><b>GRAPHICS</b><small>QUALITY</small></button>
         </nav>
       </div>
+      <footer class="home-foot" aria-label="Site links">
+        <p class="home-foot-links">
+          <a class="nav" href="/privacy.html">Privacy</a>
+          <a class="nav" href="/terms.html">Terms</a>
+          <a class="nav" href="https://github.com/kungFuDOOM/drive" target="_blank" rel="noopener">GitHub</a>
+          <a class="nav" id="voiceCredit" href="https://elevenlabs.io" target="_blank" rel="noopener">Voices &amp; music by ElevenLabs</a>
+        </p>
+        <p class="home-foot-ca" id="coinCa">
+          <span class="home-foot-ca-label">CA:</span>
+          <span class="home-foot-ca-val"><span class="coin-ca-full" id="coinCaAddr">coming soon</span><span class="coin-ca-short" id="coinCaShort" aria-hidden="true"></span></span>
+          <button type="button" class="home-foot-ca-copy nav" id="coinCaCopy" hidden aria-label="Copy the community coin contract address">Copy</button>
+        </p>
+      </footer>
       <div class="stage">
         <section id="rowTrack" class="tracks">
           <button type="button" class="arrow nav" id="trackPrev" aria-label="Previous track"><i class="chev"></i></button>
@@ -330,8 +338,8 @@
         <button type="button" class="teamchip nav" id="team-btn"><i class="chip" id="teamSwatch"></i><span id="teamLabel"></span></button>
         <button type="button" class="btn big nav" id="start-btn" aria-describedby="voiceCredit">START</button>
       </footer>
-      <div class="voice-credit" id="voiceCredit">Voices and music generated with ElevenLabs</div>
     </div>
+    <div class="home-ticker" id="homeTicker" role="marquee" aria-label="Racing tips and game info"></div>
   </div>
 
   <div id="broadcastIntro" class="hidden" role="group" aria-label="Race introduction. Tap or press any key to skip.">
