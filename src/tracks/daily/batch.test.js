@@ -19,7 +19,7 @@ describe('the December daily map batch', () => {
     for (const def of defs) {
       expect(DAILY_ONLY_TRACKS[def.id], def.id).toBeTypeOf('function');
       expect(TRACKS.map((t) => t.id)).not.toContain(def.id);
-      expect(FIXED_DAYS.filter((f) => f.trackId === def.id).length, def.id).toBe(1);
+      expect(FIXED_DAYS.filter((f) => f.trackId === def.id).length, def.id).toBe(def.id === 'tidewall' ? 2 : 1); // tidewall's 2026-12-07 line is past and stays
       expect(dailyMap(FIXED_DAYS.find((f) => f.trackId === def.id).day).trackId).toBe(def.id);
     }
   });
