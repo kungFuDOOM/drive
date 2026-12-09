@@ -5,11 +5,14 @@ import { siteHtml } from './admin/view.js';
 
 const CA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const api = (r) => ({ siteSettings: async () => (r instanceof Error ? Promise.reject(r) : r) });
-const parts = () => ({ el: { hidden: true }, addr: { textContent: '' } });
+const parts = () => {
+  const classes = new Set();
+  return { el: { hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, classes }, addr: { textContent: 'coming soon' }, copy: { hidden: true } };
+};
 const sql = fs.readFileSync(new URL('../supabase/migrations/20261209000100_drive_site_settings.sql', import.meta.url), 'utf8');
 
 describe('community coin line', () => {
-  it('stays hidden for null, empty, bad and failed replies', async () => {
+  it('shows "coming soon" with no copy button for null, empty, bad and failed replies', async () => {
     for (const r of [
       { ok: true, data: { coin_ca: null } }, { ok: true, data: { coin_ca: '  ' } }, { ok: true, data: {} },
       { ok: true, data: { coin_ca: '<img src=x onerror=alert(1)>' } },
@@ -19,7 +22,9 @@ describe('community coin line', () => {
       expect(ca).toBeNull();
       const p = parts();
       renderCoinCa(p, ca);
-      expect(p.el.hidden).toBe(true);
+      expect(p.el.hidden).toBe(false);
+      expect(p.addr.textContent).toBe('coming soon');
+      expect(p.copy.hidden).toBe(true);
     }
   });
   it('shows the address, as text, when one is set', async () => {
@@ -29,6 +34,7 @@ describe('community coin line', () => {
     renderCoinCa(p, ca);
     expect(p.el.hidden).toBe(false);
     expect(p.addr.textContent).toBe(CA);
+    expect(p.copy.hidden).toBe(false);
   });
   it('copies with the clipboard, else reports failure', async () => {
     const writeText = vi.fn(async () => {});
@@ -36,8 +42,10 @@ describe('community coin line', () => {
     expect(writeText).toHaveBeenCalledWith(CA);
     expect(await copyText(CA, {}, {})).toBe(false);
   });
-  it('home markup starts hidden and the setup view hides it', () => {
-    expect(fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8')).toMatch(/id="coinCa" hidden/);
+  it('home markup is visible with "coming soon" and the setup view hides it', () => {
+    const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+    expect(html).toMatch(/id="coinCa">/);
+    expect(html).toMatch(/id="coinCaAddr">coming soon</);
     expect(fs.readFileSync(new URL('./front.css', import.meta.url), 'utf8')).toMatch(/#menu\[data-view="setup"\] \.coin-ca/);
   });
   it('admin view escapes the address', () => {
