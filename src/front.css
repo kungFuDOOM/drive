@@ -577,6 +577,16 @@ body:not(.touch) .help-touch { display: none; }
   /* keep the credit available to the START button's description, off the cramped footer */
   .voice-credit { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 }
+/* Community coin contract address: only on the home view, and only once the owner has set one (hidden attribute). */
+.coin-ca { flex: 0 0 auto; align-self: center; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 6px; max-width: 100%; margin-top: 4px; font-size: 10px; line-height: 1.3; color: #9fb4c8; text-shadow: 1px 1px 0 #000; }
+.coin-ca[hidden], #menu[data-view="setup"] .coin-ca { display: none; }
+.coin-ca-addr { min-width: 0; max-width: 100%; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; color: #e7f1fb; overflow-wrap: anywhere; user-select: all; }
+.coin-ca .mini { padding: 2px 8px; min-height: 24px; font-size: 10px; }
+.coin-ca-note { opacity: .75; letter-spacing: .04em; }
+@media (max-height: 460px) {
+  #menu .coin-ca { margin-top: 0; font-size: 9px; flex-wrap: nowrap; }
+  #menu .coin-ca-addr { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+}
 /* Cinematic camera owns the renderer and the DOM letterbox; HUD is display:none as well as hidden. */
 .intro-active #hud { display: none !important; visibility: hidden; }
 #broadcastIntro > #voiceCaption { bottom: calc(var(--sa-b) + 68px); }

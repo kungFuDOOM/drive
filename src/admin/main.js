@@ -11,7 +11,7 @@ import { esc } from '../html.js';
 import { adminGate, adminRedirect, clearPending, readPending, savePending, sendLink, verifyCode } from './auth.js';
 import { TURNSTILE_KEY, mountCaptcha } from '../captcha.js';
 import { scheduleAhead, trackList } from './trackList.js';
-import { tracksHtml, statsHtml, runsHtml, logHtml } from './view.js';
+import { tracksHtml, statsHtml, runsHtml, logHtml, siteHtml } from './view.js';
 import { openVideoDialog } from './videoUi.js';
 
 const root = document.querySelector('#admin');
@@ -60,7 +60,7 @@ function signIn() {
 
 function dashboard(email) {
   const today = dayId(Date.now()), yesterday = addDays(today, -1);
-  shell(`<nav><button data-tab="tracks">Tracks</button><button data-tab="stats">Stats</button><button data-tab="runs">Runs</button><button data-tab="log">Log</button></nav>
+  shell(`<nav><button data-tab="tracks">Tracks</button><button data-tab="stats">Stats</button><button data-tab="runs">Runs</button><button data-tab="log">Log</button><button data-tab="site">Site</button></nav>
     <div data-filter="stats"><label>Last <select data-days><option>7</option><option selected>30</option><option>90</option><option>365</option></select> days</label></div>
     <div data-filter="runs"><label>Day (Pacific) <input type="date" data-day value="${yesterday}" max="${addDays(today, 1)}"></label>
       <p class="note">Opens on yesterday. A day still takes late laps until 00:15 Pacific the next morning, so check again after that for the final list.</p></div>
@@ -80,6 +80,7 @@ function dashboard(email) {
     stats: async () => statsHtml(await call('drive_admin_stats', { p_days: Number(days.value) }), scheduleAhead(today), await names()),
     runs: async () => { const id = day.value || yesterday; return runsHtml(id, await call('drive_admin_runs', { p_day_id: id }), await names()); },
     log: async () => logHtml(await call('drive_admin_history', { p_limit: 100 })),
+    site: async () => siteHtml((await call('drive_site_settings')).coin_ca),
   };
   const names = async () => new Map((await list).map((t) => [t.id, t.name]));
   async function show() {
@@ -95,6 +96,25 @@ function dashboard(email) {
   days.addEventListener('change', show);
   day.addEventListener('change', show);
   body.addEventListener('click', async (e) => {
+    const site = e.target.closest('button[data-site]')?.dataset.site;
+    if (site) {
+      const input = body.querySelector('[data-ca]'), status = body.querySelector('[data-site-msg]');
+      const value = site === 'save' ? input.value.trim() : '';
+      if (site === 'save' && !value) { status.textContent = 'Enter an address, or use Clear to hide the line.'; return; }
+      if (site === 'clear' && !confirm('Clear the community coin address? The line disappears from the home screen.')) return;
+      for (const b of body.querySelectorAll('button[data-site]')) b.disabled = true;
+      status.textContent = 'Saving…';
+      try {
+        await call('drive_admin_set_site_setting', { p_key: 'coin_ca', p_value: value });
+        await show();
+        const note = body.querySelector('[data-site-msg]');
+        if (note) note.textContent = value ? 'Saved. The home screen now shows it.' : 'Cleared. The home screen line is hidden.';
+      } catch (x) {
+        status.textContent = `Didn't work: ${x.message}`;
+        for (const b of body.querySelectorAll('button[data-site]')) b.disabled = false;
+      }
+      return;
+    }
     const video = e.target.closest('button[data-video]')?.dataset.video; // the day the list on screen is for
     if (video) { openVideoDialog(video, () => call('drive_admin_day_paths', { p_day_id: video, p_run_id: null })); return; }
     const b = e.target.closest('button[data-act]');

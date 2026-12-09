@@ -48,6 +48,8 @@ export function createDailyApi({ fetch: send = (...a) => globalThis.fetch(...a),
     /** -> data { total, top: [{ rank, name, time_ms, me }], me: { rank, name, time_ms } | null } */
     leaderboard: (dayId, playerId, limit = 10) => rpc('drive_leaderboard',
       { p_day_id: dayId, p_player_id: playerId, p_limit: limit }, (d) => Array.isArray(d?.top)),
+    /** Public. -> data { coin_ca: string | null } */
+    siteSettings: () => rpc('drive_site_settings', {}, (d) => d !== null && typeof d === 'object'),
     /** Needs an admin `token` (a signed-out call is refused). -> data boolean */
     isAdmin: () => rpc('drive_is_admin', {}, (d) => typeof d === 'boolean'),
     /** Admin `token`. The day's visible runs, or one of them, with paths; same rows as adminReplay. */

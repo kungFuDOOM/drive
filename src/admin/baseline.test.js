@@ -8,7 +8,7 @@ const FUNCTIONS = ['submit_run', 'leaderboard', 'admin_replay', 'is_admin', 'req
 
 describe('database baseline', () => {
   it('comes first, and needs nothing from another app', () => {
-    expect(fs.readdirSync(dir).sort()).toEqual(['20261129000000_drive_baseline.sql', '20261129120000_drive_best_lap.sql', '20261130000000_drive_profiles.sql', '20261207000000_drive_launch_hardening.sql', '20261208000000_drive_livery_customization.sql', '20261209000000_drive_daily_restart_dec9.sql']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['20261129000000_drive_baseline.sql', '20261129120000_drive_best_lap.sql', '20261130000000_drive_profiles.sql', '20261207000000_drive_launch_hardening.sql', '20261208000000_drive_livery_customization.sql', '20261209000000_drive_daily_restart_dec9.sql', '20261209000100_drive_site_settings.sql']);
     expect(sql).not.toMatch(/pokejam_/i);
     expect(sql).toContain('create table if not exists public.drive_admins');
     expect(sql).toContain('select 1 from public.drive_admins where user_id = auth.uid()');
