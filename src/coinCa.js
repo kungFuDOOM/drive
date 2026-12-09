@@ -13,12 +13,20 @@ export async function fetchCoinCa(api = createDailyApi()) {
   } catch { return null; }
 }
 
-/** Always shown: the address with a COPY button, or "coming soon" with no button. */
-export function renderCoinCa({ el, addr, copy }, ca) {
+/** First 4 and last 4 characters, e.g. D9QY…pump. */
+export const shortCa = (ca) => (ca && ca.length > 9 ? `${ca.slice(0, 4)}…${ca.slice(-4)}` : ca || '');
+
+/** Always shown: the address with a COPY button, or "coming soon" with no button. The full address is kept on the strip (data-ca) so COPY is exact. */
+export function renderCoinCa({ el, addr, short, copy }, ca) {
   if (!el) return;
   el.hidden = false;
   el.classList.toggle('is-set', !!ca);
-  if (addr) addr.textContent = ca || 'coming soon';
+  if (addr) {
+    addr.textContent = ca || 'coming soon';
+    if (ca) { addr.title = ca; addr.setAttribute('aria-label', `Contract address ${ca}`); } else { addr.removeAttribute('title'); addr.removeAttribute('aria-label'); }
+  }
+  if (short) short.textContent = ca ? shortCa(ca) : '';
+  if (ca) el.dataset.ca = ca; else delete el.dataset.ca;
   if (copy) copy.hidden = !ca;
 }
 
@@ -39,7 +47,7 @@ export function mountCoinCa(parts, api) {
   if (!el) return Promise.resolve();
   let timer;
   copy?.addEventListener('click', async () => {
-    const ok = await copyText(addr.textContent);
+    const ok = await copyText(el.dataset.ca || '');
     copy.textContent = ok ? 'COPIED' : 'COPY FAILED';
     clearTimeout(timer);
     timer = setTimeout(() => { copy.textContent = 'COPY'; }, 1500);

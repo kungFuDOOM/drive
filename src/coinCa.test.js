@@ -1,13 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
-import { fetchCoinCa, renderCoinCa, copyText } from './coinCa.js';
+import { fetchCoinCa, renderCoinCa, copyText, shortCa } from './coinCa.js';
 import { siteHtml } from './admin/view.js';
 
 const CA = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
 const api = (r) => ({ siteSettings: async () => (r instanceof Error ? Promise.reject(r) : r) });
 const parts = () => {
   const classes = new Set();
-  return { el: { hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, classes }, addr: { textContent: 'coming soon' }, copy: { hidden: true } };
+  return { el: { hidden: false, classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) }, classes, dataset: {} }, addr: { textContent: 'coming soon', setAttribute() {}, removeAttribute() {} }, short: { textContent: '' }, copy: { hidden: true } };
 };
 const sql = fs.readFileSync(new URL('../supabase/migrations/20261209000100_drive_site_settings.sql', import.meta.url), 'utf8');
 
@@ -35,6 +35,13 @@ describe('community coin line', () => {
     expect(p.el.hidden).toBe(false);
     expect(p.addr.textContent).toBe(CA);
     expect(p.copy.hidden).toBe(false);
+  });
+  it('shortens the address to first 4 and last 4 for phones and keeps the full one for copying', () => {
+    expect(shortCa(CA)).toBe('7xKX…gAsU');
+    const p = parts();
+    renderCoinCa(p, CA);
+    expect(p.short.textContent).toBe('7xKX…gAsU');
+    expect(p.el.dataset.ca).toBe(CA);
   });
   it('copies with the clipboard, else reports failure', async () => {
     const writeText = vi.fn(async () => {});
