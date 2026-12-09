@@ -10,13 +10,13 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="DriveGP" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<title>DriveGP</title>
-<meta name="description" content="DriveGP: a fast arcade racing game that runs right in your browser." />
+<title>DriveGP: Daily Arcade Racing Game, Free in Your Browser</title>
+<meta name="description" content="Race a new daily track to top the best lap leaderboard, compete in career mode, and customize your open-wheel car in DriveGP, free in your browser." />
 <link rel="canonical" href="https://drivegp.xyz/" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="DriveGP" />
-<meta property="og:title" content="DriveGP" />
-<meta property="og:description" content="A fast arcade racing game that runs right in your browser." />
+<meta property="og:title" content="DriveGP: Daily Arcade Racing Game, Free in Your Browser" />
+<meta property="og:description" content="Race a new daily track to top the best lap leaderboard, compete in career mode, and customize your open-wheel car in DriveGP, free in your browser." />
 <meta property="og:url" content="https://drivegp.xyz/" />
 <meta property="og:image" content="https://drivegp.xyz/og-image.png" />
 <meta property="og:image:type" content="image/png" />
@@ -24,9 +24,28 @@
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="DriveGP in yellow and red pixel lettering with the tagline Arcade Open-Wheel Racing and drivegp.xyz, above an open-wheel race car on a night circuit" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="DriveGP" />
-<meta name="twitter:description" content="A fast arcade racing game that runs right in your browser." />
+<meta name="twitter:title" content="DriveGP: Daily Arcade Racing Game, Free in Your Browser" />
+<meta name="twitter:description" content="Race a new daily track to top the best lap leaderboard, compete in career mode, and customize your open-wheel car in DriveGP, free in your browser." />
 <meta name="twitter:image" content="https://drivegp.xyz/og-image.png" />
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "DriveGP",
+  "url": "https://drivegp.xyz/",
+  "description": "Race a new daily track to top the best lap leaderboard, compete in career mode, and customize your open-wheel car in DriveGP, free in your browser.",
+  "image": "https://drivegp.xyz/og-image.png",
+  "genre": "Racing",
+  "gamePlatform": "Web browser",
+  "applicationCategory": "Game",
+  "operatingSystem": "Any",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
 <link rel="apple-touch-icon" sizes="180x180" href="https://drivegp.xyz/apple-touch-icon.png" />
 <link rel="icon" type="image/png" sizes="32x32" href="https://drivegp.xyz/favicon-32.png" />
 <link rel="icon" type="image/png" sizes="16x16" href="https://drivegp.xyz/favicon-16.png" />
@@ -190,6 +209,12 @@
 </style>
 </head>
 <body>
+<noscript>
+  <section>
+    <h2>About DriveGP</h2>
+    <p>DriveGP is a free arcade open-wheel racing game that runs right in your browser with no download required. Jump into a new daily track each day where your best lap goes on the leaderboard, or race a full season across every circuit in career mode. You can customize your car's paint, wheels, helmet, and decals, and play with keyboard, gamepad, or touch controls.</p>
+  </section>
+</noscript>
 <div id="app">
   <canvas id="view"></canvas>
 
@@ -600,6 +625,8 @@
       <h2 id="controlsTitle">CONTROLS</h2>
       <p class="help-copy help-desk">Arrows or WASD steer. Up gas, Down brake. Shift or B boost (it fills while you slipstream). C camera, Esc pause, T autopilot, P pit, M mute. Gamepad (Xbox): left stick or D-pad steer, RT gas, LT brake, LB or left-stick click or D-pad down boost (hold with your left hand while on RT), X pit, Y camera, View autopilot, Menu pause. Menu: arrows or D-pad move, Enter or A confirms, B or Esc closes this panel. Career races a season across every circuit.</p>
       <p class="help-copy help-touch">Steer with the joystick on the left. BOOST sits under the joystick at the bottom left, so your left thumb can steer and boost while your right thumb holds GAS and BRK at the bottom right. Top right: camera, autopilot, pit, sound, pause. Career races a season across every circuit. Tap a card or a setting. This ? button opens the list.</p>
+      <h3 class="help-heading">About DriveGP</h3>
+      <p class="help-copy">DriveGP is a free arcade open-wheel racing game that runs right in your browser with no download required. Jump into a new daily track each day where your best lap goes on the leaderboard, or race a full season across every circuit in career mode. You can customize your car's paint, wheels, helmet, and decals, and play with keyboard, gamepad, or touch controls.</p>
       <button type="button" class="btn nav" id="help-close">CLOSE</button>
     </div>
   </div>
