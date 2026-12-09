@@ -2,7 +2,8 @@
 import LINES from '../public/audio/vo/lines.json' with { type: 'json' };
 
 export const DEFAULT_BROADCAST = Object.freeze({ cutscenes: true, voiceVolume: 0.75, voiceMuted: false });
-export const COOLDOWN = Object.freeze({ announcer: 8, engineer: 12, position: 24, offTrack: 40, tyres: 60, gaps: 64, push: 90, pitDecision: 50 });
+export const COOLDOWN = Object.freeze({ announcer: 8, engineer: 12, position: 24, offTrack: 40, tyres: 60, gaps: 64, push: 90, pitDecision: 50, wetWeather: 40 });
+export const MAX_WET_CALLS = 2;
 /** Minimum quiet time between any two non-critical lines, shared by both voices (was: none, only per-channel 3-3.7s). */
 export const MIN_GAP = 9;
 /** After a clip really ends, the next non-critical line waits this long (was 0.8s). */
@@ -54,9 +55,13 @@ export function gapLines(gaps = {}) {
 export function finishLine(position) {
   return position === 1 ? 'announcer_finish_p1' : position === 2 ? 'announcer_finish_p2' : position === 3 ? 'announcer_finish_p3' : position <= 8 ? 'announcer_finish_points' : 'announcer_finish';
 }
-function cue(id, caption, priority = 30) {
+export function isWetPitCall(line) {
+  return !!line && (line.wetCall === true || line.id === 'radio_wet_weather');
+}
+function cue(id, caption, priority = 30, extra = null) {
   if (!LINES[id]) return null;
-  return { id, channel: LINES[id].voice, speaker: SPEAKERS[LINES[id].voice], caption: caption || LINES[id].text.toUpperCase(), priority };
+  const line = { id, channel: LINES[id].voice, speaker: SPEAKERS[LINES[id].voice], caption: caption || LINES[id].text.toUpperCase(), priority };
+  return extra ? { ...line, ...extra } : line;
 }
 
 /** One shared mapping covers point-to-point simulation events; no real names are ever sent to TTS. */
@@ -87,10 +92,15 @@ export function engineerCues(state = {}) {
   const p = state.player || {};
   if (state.solo || state.phase !== 'racing' || p.finished) return [];
   const out = [];
-  if (pitIsNeeded(p, state)) out.push(cue('radio_box_box', `BOX BOX  PIT THIS LAP  ·  TYRES ${Math.round(finite(p.wear) * 100)}% WORN`, 100));
+  const pitting = !!p.pit?.request || finite(p.pit?.stage) > 0;
+  const wetTrack = finite(state.rain) >= 0.45 || finite(state.wetness) >= 0.32;
+  if (pitIsNeeded(p, state)) {
+    const wetOnly = p.tire === 'dry' && finite(p.wear) < 0.74 && wetTrack;
+    out.push(cue('radio_box_box', `BOX BOX  PIT THIS LAP  ·  TYRES ${Math.round(finite(p.wear) * 100)}% WORN`, 100, wetOnly ? { wetCall: true } : null));
+  }
   const tyres = tyreState(p);
   if (tyres !== 'ok') out.push(cue(tyres === 'critical' ? 'radio_tyre_critical' : 'radio_tyre_warning', `${tyres === 'critical' ? 'TYRES CRITICAL' : 'TYRE WEAR'}  ${Math.round(finite(p.wear) * 100)}% WORN`, tyres === 'critical' ? 75 : 45));
-  if (p.tire === 'dry' && finite(state.rain) >= 0.45) out.push(cue('radio_wet_weather', 'RAIN  ·  WET TYRES ADVISED', 80));
+  if (!pitting && p.tire === 'dry' && finite(state.rain) >= 0.45) out.push(cue('radio_wet_weather', 'RAIN  ·  WET TYRES ADVISED', 80, { wetCall: true }));
   if (p.tire === 'wet' && finite(state.rain) < 0.05 && finite(state.wetness) < 0.14) out.push(cue('radio_dry_weather', 'TRACK DRYING  ·  DRY TYRES ADVISED', 75));
   if (state.reportGaps) out.push(...gapLines(state.gaps));
   if (state.time >= 50 && finite(state.gaps?.behind) >= 2.2) out.push(cue('radio_push', `PUSH NOW  ·  GAP BEHIND +${state.gaps.behind.toFixed(1)}s`, 40));
@@ -115,11 +125,24 @@ export class BroadcastDirector {
     this.gapDeadline = 0;
     this.lastGaps = null;
     this.winnerAnnounced = false;
+    this.wetEvent = false;
+    this.wetCalls = 0;
+    this.wetSuppressed = false;
+  }
+
+  dropPending(predicate) {
+    if (typeof predicate !== 'function') return 0;
+    let dropped = 0;
+    for (const c of ['announcer', 'engineer']) {
+      if (this.pending[c] && predicate(this.pending[c])) { this.pending[c] = null; dropped++; }
+    }
+    return dropped;
   }
 
   /** Only playback dispatch starts cooldowns, not events blocked by an active clip. */
   accept(line, time = 0) {
     if (!line || (this.solo && line.channel === 'engineer')) return false;
+    if (isWetPitCall(line) && (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS)) return false;
     if (FILLER(line.id) && line.priority < CRITICAL_PRIORITY && this.rng() >= FILLER_CHANCE) return false;
     const ready = this.readyFor(line, time);
     if (!ready) return false;
@@ -129,10 +152,15 @@ export class BroadcastDirector {
   }
 
   readyFor(line, time) {
+    if (isWetPitCall(line)) {
+      if (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS) return false;
+      if (time + 1e-6 < (this.history.wetCall ?? -1e9)) return false;
+    }
     let gate = line.id, cooldown = 2;
     const special = {
       announcer_off_track: 40, announcer_lead_change: 32,
       radio_box_box: 50, radio_tyre_warning: 60, radio_tyre_critical: 50,
+      radio_wet_weather: COOLDOWN.wetWeather,
       radio_position: 24, radio_push: 90, radio_gap_ahead: 64, radio_gap_behind: 64,
     };
     if (line.id.startsWith('announcer_player_')) { gate = 'overtake'; cooldown = 10; }
@@ -150,6 +178,20 @@ export class BroadcastDirector {
   telemetry(state, time = 0) {
     if (this.solo || state.phase !== 'racing' || state.player?.finished) return;
     const player = state.player || {};
+    const dry = finite(state.rain) < 0.05 && finite(state.wetness) < 0.14;
+    if (dry) {
+      if (this.wetEvent || this.wetCalls > 0) {
+        this.wetEvent = false;
+        this.wetCalls = 0;
+        delete this.history.wetCall;
+        delete this.history.radio_wet_weather;
+      }
+      this.dropPending(isWetPitCall);
+    } else if (finite(state.rain) >= 0.45 || finite(state.wetness) >= 0.32) {
+      this.wetEvent = true;
+    }
+    this.wetSuppressed = player.tire === 'wet' || !!player.pit?.request || finite(player.pit?.stage) > 0;
+    if (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS) this.dropPending(isWetPitCall);
     if (state.leaderId !== this.lastLeader) {
       if (this.lastLeader !== null) this.event({ type: 'leadchange' }, state, time);
       this.lastLeader = state.leaderId;
@@ -168,6 +210,7 @@ export class BroadcastDirector {
   }
 
   tick(time, busy = {}) {
+    if (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS) this.dropPending(isWetPitCall);
     // One line per slot across both voices: highest priority wins (announcer on ties).
     const open = ['announcer', 'engineer'].filter((c) => {
       const l = this.pending[c];
@@ -180,6 +223,11 @@ export class BroadcastDirector {
     const line = this.pending[channel];
     this.pending[channel] = null;
     this.lastPlayed[channel] = time;
+    if (isWetPitCall(line)) {
+      this.wetCalls += 1;
+      this.wetEvent = true;
+      this.history.wetCall = time + COOLDOWN.wetWeather;
+    }
     if (line.id.startsWith('radio_gap_')) {
       this.history.gap = time + 64; // no spam even if telemetry is sampled dozens of times/sec
       const playedSide = line.id.endsWith('ahead') ? 'ahead' : 'behind';
@@ -188,6 +236,7 @@ export class BroadcastDirector {
     } else {
       const gates = { announcer_lead_change: 32, announcer_off_track: 40,
         radio_box_box: 50, radio_tyre_warning: 60, radio_tyre_critical: 50,
+        radio_wet_weather: COOLDOWN.wetWeather,
         radio_position: 24, radio_push: 90, radio_pit_confirmed: 25 };
       let gate = line.id;
       if (line.id.startsWith('announcer_player_')) gate = 'overtake';

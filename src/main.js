@@ -58,7 +58,7 @@ import { parseAdminHash } from './daily/adminHash.js';
 import { adminApi, parseAdminLaunch } from './daily/adminSession.js';
 import { TEST_KIND, savesProgress, testRaceOptions, TEST_NOTICE } from './testMode.js';
 import { createReplayUi } from './daily/replayUi.js';
-import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration } from './broadcast.js';
+import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration, isWetPitCall } from './broadcast.js';
 import { eventCues } from './broadcast.js';
 import { VoiceQueue } from './voiceQueue.js';
 import { BroadcastAudio } from './broadcastAudio.js';
@@ -646,6 +646,11 @@ function updateBroadcast(dt) {
       gaps: race.phase === 'racing' ? race.gaps(p) : {}, leaderId: race.order[0]?.id,
       time: voiceTime,
     }, voiceTime);
+  }
+  const p = race?.player;
+  if (p && (p.pit?.request || p.pit?.stage > 0 || p.tire === 'wet')) {
+    director.dropPending(isWetPitCall);
+    voiceQueue.drop(isWetPitCall);
   }
   // Single shared gate: while anything speaks or waits, the director holds new lines back (busy for both channels).
   const speaking = voice.isPlaying('announcer') || voice.isPlaying('engineer');
@@ -1295,7 +1300,11 @@ function doPit() {
   const p = race.player;
   if (p.pit.stage) return;
   race.requestPit(p, !p.pit.request);
-  if (p.pit.request) confirmRadioCall();
+  if (p.pit.request) {
+    director.dropPending(isWetPitCall);
+    voiceQueue.drop(isWetPitCall);
+    confirmRadioCall();
+  }
   setMsg(p.pit.request ? 'PIT NEXT LAP' : 'PIT CANCELLED');
 }
 

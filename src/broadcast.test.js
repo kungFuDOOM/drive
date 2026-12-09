@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration, DEFAULT_BROADCAST, COOLDOWN, pitIsNeeded, tyreState, gapLines, eventCues, finishLine, engineerCues } from './broadcast.js';
+import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration, DEFAULT_BROADCAST, COOLDOWN, MAX_WET_CALLS, isWetPitCall, pitIsNeeded, tyreState, gapLines, eventCues, finishLine, engineerCues } from './broadcast.js';
 import fs from 'node:fs';
 
 const p = (over = {}) => ({ pos: 5, laps: 2, wear: 0.2, tire: 'dry', surface: 'asphalt', v: 30, progress: 1000, lapsDone: 2, pit: { stage: 0, request: false }, ...over });
@@ -174,5 +174,155 @@ describe('reduced chatter', () => {
     never.event({ type: 'leadchange' }, {}, 0); never.event({ type: 'offtrack' }, {}, 0);
     expect(never.pending.announcer).toBeNull();
     never.event({ type: 'go' }, {}, 0); expect(never.pending.announcer.id).toBe('announcer_start');
+  });
+});
+
+describe('wet weather pit call budget and cancellation', () => {
+  const rainState = (over = {}) => state({ rain: 0.65, wetness: 0.4, gaps: {}, time: 10, ...over });
+
+  it('tags only weather-driven wet calls and gates them on pit request or pit lane', () => {
+    const dryRain = engineerCues(rainState({ player: p({ wear: 0.2, tire: 'dry' }) }));
+    const wetBox = dryRain.find((q) => q.id === 'radio_box_box');
+    const wetWarn = dryRain.find((q) => q.id === 'radio_wet_weather');
+    expect(wetBox?.wetCall).toBe(true);
+    expect(wetWarn?.wetCall).toBe(true);
+    expect(isWetPitCall(wetBox)).toBe(true);
+    expect(isWetPitCall(wetWarn)).toBe(true);
+
+    const wornInRain = engineerCues(rainState({ player: p({ wear: 0.8, tire: 'dry' }) }));
+    const wornBox = wornInRain.find((q) => q.id === 'radio_box_box');
+    expect(wornBox?.wetCall).toBeUndefined();
+    expect(isWetPitCall(wornBox)).toBe(false);
+
+    const dryOnWets = engineerCues(state({ rain: 0, wetness: 0.05, player: p({ wear: 0.2, tire: 'wet' }) }));
+    const dryBox = dryOnWets.find((q) => q.id === 'radio_box_box');
+    expect(dryBox?.wetCall).toBeUndefined();
+    expect(isWetPitCall(dryBox)).toBe(false);
+
+    const requested = engineerCues(rainState({ player: p({ pit: { stage: 0, request: true } }) }));
+    expect(requested.some(isWetPitCall)).toBe(false);
+
+    const inLane = engineerCues(rainState({ player: p({ pit: { stage: 1, request: false } }) }));
+    expect(inLane.some(isWetPitCall)).toBe(false);
+  });
+
+  it('plays at most 2 spaced wet calls over several minutes of sustained rain and 0 after', () => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    const wetCalls = [];
+    for (let t = 0; t <= 300; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      for (const line of d.tick(t, {})) {
+        if (isWetPitCall(line)) wetCalls.push({ t, id: line.id });
+      }
+    }
+    expect(wetCalls.length).toBe(MAX_WET_CALLS);
+    expect(wetCalls[1].t - wetCalls[0].t).toBeGreaterThanOrEqual(30);
+    expect(wetCalls[1].t - wetCalls[0].t).toBeLessThanOrEqual(45);
+
+    // Same cap when only radio_wet_weather is eligible (for example on the last lap).
+    const d2 = new BroadcastDirector({ rng: () => 0 });
+    const warnOnly = [];
+    for (let t = 0; t <= 300; t += 1) {
+      d2.telemetry(rainState({ time: t, player: p({ laps: 3 }), laps: 4 }), t);
+      for (const line of d2.tick(t, {})) {
+        if (isWetPitCall(line)) warnOnly.push({ t, id: line.id });
+      }
+    }
+    expect(warnOnly.length).toBe(MAX_WET_CALLS);
+    expect(warnOnly[1].t - warnOnly[0].t).toBeGreaterThanOrEqual(30);
+    expect(warnOnly[1].t - warnOnly[0].t).toBeLessThanOrEqual(45);
+  });
+
+  it('does not count offered-but-blocked wet calls against the budget', () => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    for (let t = 0; t < 20; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      expect(d.tick(t, { announcer: true, engineer: true })).toEqual([]);
+    }
+    expect(d.wetCalls).toBe(0);
+
+    const first = d.tick(20, {});
+    expect(first.filter(isWetPitCall)).toHaveLength(1);
+    expect(d.wetCalls).toBe(1);
+
+    for (let t = 60; t < 75; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      expect(d.tick(t, { announcer: true, engineer: true })).toEqual([]);
+    }
+    expect(d.wetCalls).toBe(1);
+
+    const second = d.tick(75, {});
+    expect(second.filter(isWetPitCall)).toHaveLength(1);
+    expect(d.wetCalls).toBe(2);
+
+    d.telemetry(rainState({ time: 200 }), 200);
+    expect(d.tick(200, {}).filter(isWetPitCall)).toEqual([]);
+  });
+
+  it.each([
+    ['pit request', { pit: { stage: 0, request: true } }],
+    ['pit lane', { pit: { stage: 1, request: false } }],
+    ['wet tyres', { tire: 'wet' }],
+  ])('stops immediately and drops a pending second call on %s', (_label, patch) => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    d.telemetry(rainState({ time: 0 }), 0);
+    expect(d.tick(0, {}).filter(isWetPitCall)).toHaveLength(1);
+
+    // Queue a pending second wet call while the channel is busy.
+    d.telemetry(rainState({ time: 45 }), 45);
+    expect(isWetPitCall(d.pending.engineer)).toBe(true);
+    expect(d.tick(45, { announcer: true, engineer: true })).toEqual([]);
+
+    // Player resolves the situation before the pending call can speak.
+    d.telemetry(rainState({ time: 46, player: p(patch) }), 46);
+    expect(isWetPitCall(d.pending.engineer)).toBe(false);
+    expect(d.tick(47, {}).filter(isWetPitCall)).toEqual([]);
+
+    // No further wet calls while the condition holds.
+    for (let t = 48; t <= 160; t += 5) {
+      d.telemetry(rainState({ time: t, player: p(patch) }), t);
+      expect(d.tick(t, {}).filter(isWetPitCall)).toEqual([]);
+    }
+  });
+
+  it('allows up to 2 wet calls again after the track dries and a new rain event begins', () => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    const firstEvent = [];
+    for (let t = 0; t <= 150; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      for (const line of d.tick(t, {})) if (isWetPitCall(line)) firstEvent.push(line);
+    }
+    expect(firstEvent).toHaveLength(MAX_WET_CALLS);
+
+    // Partial lull does not reset the event while wetness remains >= 0.14.
+    d.telemetry(state({ rain: 0.02, wetness: 0.2, gaps: {}, time: 160 }), 160);
+    d.telemetry(rainState({ time: 170 }), 170);
+    expect(d.tick(170, {}).filter(isWetPitCall)).toEqual([]);
+
+    // Full drying resets the rain event counter.
+    d.telemetry(state({ rain: 0.02, wetness: 0.1, gaps: {}, time: 180 }), 180);
+    expect(d.wetCalls).toBe(0);
+
+    const secondEvent = [];
+    for (let t = 190; t <= 340; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      for (const line of d.tick(t, {})) if (isWetPitCall(line)) secondEvent.push(line);
+    }
+    expect(secondEvent).toHaveLength(MAX_WET_CALLS);
+  });
+
+  it('still plays a worn-tyre radio_box_box after the wet call budget is exhausted', () => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    const wetCalls = [];
+    for (let t = 0; t <= 100; t += 1) {
+      d.telemetry(rainState({ time: t }), t);
+      for (const line of d.tick(t, {})) if (isWetPitCall(line)) wetCalls.push(line);
+    }
+    expect(wetCalls).toHaveLength(MAX_WET_CALLS);
+
+    d.telemetry(rainState({ time: 110, player: p({ wear: 0.8, tire: 'dry' }) }), 110);
+    const worn = d.tick(110, {});
+    expect(worn.map((q) => q.id)).toContain('radio_box_box');
+    expect(isWetPitCall(worn[0])).toBe(false);
   });
 });

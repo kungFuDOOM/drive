@@ -25,4 +25,17 @@ describe('VoiceQueue', () => {
     expect(q.next(3.9).id).toBe('x');
     q.enqueue(L('y', 'announcer', 30), 0); q.clear(); expect(q.next(1)).toBeNull();
   });
+  it('drop removes only lines matching the predicate and leaves others intact', () => {
+    const q = new VoiceQueue();
+    q.enqueue(L('chat', 'announcer', 60), 0);
+    q.enqueue({ ...L('radio_wet_weather', 'engineer', 80), wetCall: true }, 0.1);
+    q.enqueue(L('radio_tyre_critical', 'engineer', 75), 0.2);
+    q.enqueue({ ...L('radio_box_box', 'engineer', 100), wetCall: true }, 0.3);
+    expect(q.drop((line) => line.wetCall === true)).toBe(2);
+    expect(q.length).toBe(2);
+    expect(q.dropped).toBe(2);
+    expect(q.next(1).id).toBe('radio_tyre_critical');
+    expect(q.next(1).id).toBe('chat');
+    expect(q.next(1)).toBeNull();
+  });
 });
