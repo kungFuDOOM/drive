@@ -38,5 +38,14 @@ export class VoiceQueue {
     return this.items.splice(best, 1)[0].line;
   }
 
+  drop(predicate) {
+    if (typeof predicate !== 'function' || !this.items.length) return 0;
+    const before = this.items.length;
+    this.items = this.items.filter((it) => !predicate(it.line));
+    const removed = before - this.items.length;
+    this.dropped += removed;
+    return removed;
+  }
+
   clear() { this.items.length = 0; }
 }
