@@ -390,7 +390,7 @@ $('setupBack').addEventListener('click', () => showMenu());
 
 // ---------- daily ----------
 const ghostTrackId = () => (dailyRun ? dailyGhostId(dailyRun.dayId) : track.id);
-mountCoinCa({ el: $('coinCa'), addr: $('coinCaAddr'), copy: $('coinCaCopy') });
+mountCoinCa({ el: $('coinCa'), addr: $('coinCaAddr'), short: $('coinCaShort'), copy: $('coinCaCopy') });
 const dailyUi = createDailyUi({
   $, getSave: () => dailySave, onPlay: (id) => startDaily(id),
   onDayChange: () => { if (state === 'daily') showDaily(); else if (state === 'leaderboard') showLeaderboard(); else if (state === 'menu') dailyUi.refreshBoard(); },
