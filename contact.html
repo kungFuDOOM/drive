@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#000000" />
+<title>DriveGP Contact</title>
+<meta name="description" content="Get in touch with DriveGP to place an ad, suggest something for the game, or report a bug." />
+<link rel="canonical" href="https://drivegp.xyz/contact.html" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<style>
+  @font-face {
+    font-family: "DrivePixel";
+    src: url("/fonts/Silkscreen-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+  }
+  :root {
+    --bg: #000;
+    --panel: rgba(8, 14, 24, .86);
+    --panel-solid: #0c1420;
+    --gold: #ffe14a;
+    --red: #e8472a;
+    --red-dark: #7d1d0c;
+    --fg: #e7f1fb;
+    --muted: #9fb4c8;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  }
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding-top: max(24px, env(safe-area-inset-top, 0px));
+    padding-bottom: max(48px, env(safe-area-inset-bottom, 0px));
+    padding-left: max(20px, env(safe-area-inset-left, 0px));
+    padding-right: max(20px, env(safe-area-inset-right, 0px));
+  }
+  a { color: var(--gold); }
+  a:hover { color: #fff; }
+  a:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  nav {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+  h1 {
+    margin: 20px 0 10px;
+    font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+    font-weight: 400;
+    font-size: clamp(28px, 6vw, 40px);
+    line-height: 1.15;
+    letter-spacing: 0.08em;
+    color: var(--gold);
+    text-shadow: 3px 3px 0 var(--red), 5px 5px 0 #000;
+  }
+  .intro {
+    margin: 0 0 24px;
+    color: var(--fg);
+    max-width: 58ch;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin: 0 0 22px;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 16px;
+    background: var(--panel);
+    border: 2px solid var(--gold);
+    box-shadow: 4px 4px 0 #000;
+  }
+  .tag {
+    align-self: flex-start;
+    display: inline-block;
+    padding: 3px 8px 2px;
+    font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+    font-weight: 400;
+    font-size: 11px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    border: 2px solid #000;
+    box-shadow: 2px 2px 0 #000;
+  }
+  .tag-red {
+    background: var(--red);
+    color: #fff;
+  }
+  .tag-gold {
+    background: var(--gold);
+    color: #161006;
+  }
+  .card h2 {
+    margin: 0;
+    font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+    font-weight: 400;
+    font-size: 16px;
+    line-height: 1.3;
+    letter-spacing: 0.04em;
+    color: var(--gold);
+  }
+  .card p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-family: "DrivePixel", "Courier New", ui-monospace, monospace;
+    font-weight: 400;
+    font-size: 13px;
+    line-height: 1.3;
+    letter-spacing: 0.06em;
+    text-align: center;
+    text-decoration: none;
+    border: 2px solid var(--gold);
+    background: var(--red);
+    color: #fff;
+    box-shadow: 4px 4px 0 #000;
+    transition: transform .1s steps(2, end), box-shadow .1s steps(2, end), filter .12s linear;
+  }
+  .btn:hover {
+    color: #fff;
+    filter: brightness(1.12);
+  }
+  .btn:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0 #000;
+  }
+  .card .btn {
+    margin-top: auto;
+    width: 100%;
+  }
+  .addr {
+    margin: 0 0 16px;
+    padding: 14px 16px;
+    background: var(--panel-solid);
+    border: 2px solid var(--gold);
+    box-shadow: 4px 4px 0 #000;
+    overflow-wrap: anywhere;
+  }
+  .addr-label {
+    color: var(--muted);
+    margin-right: 6px;
+  }
+  .addr strong {
+    color: var(--gold);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 15px;
+  }
+  .btn-x {
+    width: 100%;
+    background: var(--panel-solid);
+    color: var(--gold);
+    border: 2px solid var(--gold);
+  }
+  .btn-x:hover {
+    background: #16283c;
+    color: #fff;
+  }
+  footer {
+    margin-top: 32px;
+    padding-top: 12px;
+    border-top: 2px solid var(--red);
+  }
+  @media (max-width: 640px) {
+    .options {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+</head>
+<body>
+<main>
+  <nav><a href="/">&larr; Back to the game</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav>
+  <h1>CONTACT</h1>
+  <p class="intro">Get in touch to place an ad in DriveGP, suggest something new for the game, or report a bug.</p>
+
+  <section class="options" aria-label="Contact options">
+    <article class="card">
+      <span class="tag tag-red">AD</span>
+      <h2>Place an ad</h2>
+      <p>Sponsor a spot in DriveGP and reach players on the track.</p>
+      <a class="btn" href="mailto:kungfudoom@mail.grokbot.com?subject=DriveGP%20ad">Email us</a>
+    </article>
+
+    <article class="card">
+      <span class="tag tag-gold">IDEA</span>
+      <h2>Game suggestion</h2>
+      <p>Share an idea for tracks, cars, modes, or balance tweaks.</p>
+      <a class="btn" href="mailto:kungfudoom@mail.grokbot.com?subject=DriveGP%20suggestion">Email us</a>
+    </article>
+
+    <article class="card">
+      <span class="tag tag-red">BUG</span>
+      <h2>Report a bug</h2>
+      <p>Spotted a glitch or broken race? Tell us what happened.</p>
+      <a class="btn" href="mailto:kungfudoom@mail.grokbot.com?subject=DriveGP%20bug">Email us</a>
+    </article>
+  </section>
+
+  <p class="addr"><span class="addr-label">Email:</span> <strong>kungfudoom@mail.grokbot.com</strong></p>
+
+  <a class="btn btn-x" href="https://x.com/CryptoDOOM5" target="_blank" rel="noopener">DM me on X: @CryptoDOOM5</a>
+
+  <footer><nav><a href="/">Back to the game</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a></nav></footer>
+</main>
+</body>
+</html>
