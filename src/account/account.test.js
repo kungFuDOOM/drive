@@ -312,11 +312,11 @@ describe('livery', () => {
 describe('profile history', () => {
   it('shows this device’s bests signed out and the account’s signed in, marking each track’s best', () => {
     const save = defaultDailySave();
-    save.bests['2026-11-27'] = { time: 80 };
-    expect(profileView({ save, todayId: '2026-11-27' })).toMatchObject({ todayBest: '1:20.000', rows: [{ dayId: '2026-11-27', trackBest: true }] });
+    save.bests['2026-12-11'] = { time: 80 };
+    expect(profileView({ save, todayId: '2026-12-11' })).toMatchObject({ todayBest: '1:20.000', rows: [{ dayId: '2026-12-11', trackBest: true }] });
     const row = (day_id, time_ms) => ({ day_id, track_id: 'citadel', time_ms });
-    const v = profileView({ save, history: [row('2026-11-25', 70000), row('2026-11-26', 75000)], todayId: '2026-11-27' });
-    expect(v.rows.map((r) => [r.dayId, r.trackBest])).toEqual([['2026-11-26', false], ['2026-11-25', true]]);
+    const v = profileView({ save, history: [row('2026-12-09', 70000), row('2026-12-10', 75000), row('2026-12-06', 60000)], todayId: '2026-12-11' });
+    expect(v.rows.map((r) => [r.dayId, r.trackBest])).toEqual([['2026-12-10', false], ['2026-12-09', true]]); // pre-launch 2026-12-06 hidden
     expect(v).toMatchObject({ todayBest: null, streak: { current: 2, longest: 2 } });
   });
 });

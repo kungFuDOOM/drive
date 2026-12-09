@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  applyLaunchReset,
   DAILY_SAVE_KEY, dailyGhostId, dailyTimerSeed, defaultDailySave, getDailyBest, loadDailySave, persistDailySave,
   pruneDailyGhosts, recordDailyLap, recordStreak, streakStatus,
 } from './progress.js';
@@ -110,21 +111,21 @@ describe('daily bests', () => {
 
   it('prunes only the ghosts of days that can no longer be raced', () => {
     const store = memory();
-    for (const id of ['2026-11-27', '2026-11-13', '2026-11-12', '2026-01-01']) saveGhost(store, {}, dailyGhostId(id), 'gp', { samples: [] });
+    for (const id of ['2026-12-20', '2026-12-06', '2026-12-05', '2026-12-08']) saveGhost(store, {}, dailyGhostId(id), 'gp', { samples: [] });
     saveGhost(store, {}, 'citadel', 'gp', { samples: [] });
-    expect(pruneDailyGhosts(store, '2026-11-27')).toBe(2);
+    expect(pruneDailyGhosts(store, '2026-12-20')).toBe(3); // 2026-12-05 is too old, 2026-12-06 and 2026-12-08 are before launch
     expect(Array.from({ length: store.length }, (_, i) => store.key(i)).sort()).toEqual(
-      ['citadel', dailyGhostId('2026-11-13'), dailyGhostId('2026-11-27')].map((id) => ghostStorageKey(id, 'gp')).sort());
+      ['citadel', dailyGhostId('2026-12-20')].map((id) => ghostStorageKey(id, 'gp')).sort());
   });
 });
 
 describe('daily screen and result text', () => {
   it('shows bests or "not raced" for past days', () => {
     const s = defaultDailySave();
-    finish(s, '2026-11-26', '2026-11-27', 75.5);
-    const v = dailyView(s, '2026-11-27');
-    expect(v.past).toHaveLength(14);
-    expect(v.past[0]).toMatchObject({ dayId: '2026-11-26', best: '1:15.500' });
+    finish(s, '2026-12-19', '2026-12-20', 75.5);
+    const v = dailyView(s, '2026-12-20');
+    expect(v.past).toHaveLength(11); // back to launch day 2026-12-09
+    expect(v.past[0]).toMatchObject({ dayId: '2026-12-19', best: '1:15.500' });
     expect(v.past[1].best).toBeNull();
     expect(v.today.best).toBeNull();
   });
@@ -156,5 +157,27 @@ describe('daily screen and result text', () => {
     expect(runSummary(s, { dayId: '2026-11-20', sent: null }, [90], '2026-11-27')).toMatchObject({
       kind: 'past', title: 'PAST DAILY · UNOFFICIAL', verdict: 'PAST DAY: UNOFFICIAL, NOTHING IS SENT', streakLine: 'PAST DAY: YOUR STREAK IS UNCHANGED',
     });
+  });
+});
+
+describe('launch reset (Daily #1)', () => {
+  it('forgets this device’s daily bests, server times, streak and daily ghosts once, and leaves other saves alone', () => {
+    const store = memory();
+    const s = defaultDailySave();
+    s.bests = { '2026-12-06': { time: 70 }, '2026-12-09': { time: 80 } };
+    s.official = { '2026-12-09': { timeMs: 80000, status: 'pending' } };
+    s.streak = { current: 4, longest: 6, lastDay: '2026-12-08' };
+    for (const id of ['2026-12-06', '2026-12-09']) saveGhost(store, {}, dailyGhostId(id), 'gp', { samples: [] });
+    saveGhost(store, {}, 'citadel', 'gp', { samples: [] });
+    persistDailySave(store, s);
+    expect(applyLaunchReset(store, s)).toBe(true);
+    expect(s).toEqual(defaultDailySave());
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
+    expect(keys).toContain(ghostStorageKey('citadel', 'gp'));
+    expect(keys).not.toContain(DAILY_SAVE_KEY);
+    expect(keys.some((k) => k.startsWith(ghostStorageKey('daily', '')))).toBe(false);
+    s.bests['2026-12-09'] = { time: 81 };
+    expect(applyLaunchReset(store, s)).toBe(false); // only once: a lap set after launch stays
+    expect(s.bests['2026-12-09']).toBeTruthy();
   });
 });

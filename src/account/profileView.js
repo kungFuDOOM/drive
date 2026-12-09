@@ -2,7 +2,7 @@
 import { findTrack } from '../tracks/index.js';
 import { formatTime } from '../timing.js';
 import { addDays, formatDay } from '../daily/date.js';
-import { dailyMap } from '../daily/schedule.js';
+import { LAUNCH_DAY, dailyMap } from '../daily/schedule.js';
 import { getDailyBest, streakStatus } from '../daily/progress.js';
 
 /** Streak over a set of raced day ids, in the same shape as streakStatus. */
@@ -21,9 +21,10 @@ export function streakOfDays(ids, todayId) {
  * -> { todayBest, rows (newest first; trackBest marks the fastest on that track), streak: { current, longest } }
  */
 export function profileView({ save, history = null, todayId }) {
-  const raw = history
+  const all = history
     ? history.map((r) => ({ dayId: r.day_id, trackId: r.track_id, time: r.time_ms / 1000 }))
     : Object.keys(save.bests).filter((id) => getDailyBest(save, id)).map((id) => ({ dayId: id, trackId: dailyMap(id).trackId, time: save.bests[id].time }));
+  const raw = all.filter((r) => r.dayId >= LAUNCH_DAY); // pre-launch records were wiped at launch (Daily #1)
   raw.sort((a, b) => b.dayId.localeCompare(a.dayId));
   const fastest = new Map();
   for (const r of raw) if (!(fastest.get(r.trackId)?.time <= r.time)) fastest.set(r.trackId, r);
