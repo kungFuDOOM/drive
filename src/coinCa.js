@@ -1,5 +1,5 @@
-// The home screen's community coin line. Hidden until the owner sets a contract address in admin.html.
-// Never throws and never blocks the menu: any failure leaves the line hidden. The address is untrusted text.
+// The home screen's community coin line. Shows "coming soon" until the owner sets a contract address in admin.html.
+// Never throws and never blocks the menu: any failure shows "coming soon". The address is untrusted text.
 import { createDailyApi } from './daily/api.js';
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -13,12 +13,13 @@ export async function fetchCoinCa(api = createDailyApi()) {
   } catch { return null; }
 }
 
-/** Show or hide the line (hidden attribute, so no empty space is left). */
-export function renderCoinCa({ el, addr }, ca) {
+/** Always shown: the address with a COPY button, or "coming soon" with no button. */
+export function renderCoinCa({ el, addr, copy }, ca) {
   if (!el) return;
-  if (!ca) { el.hidden = true; if (addr) addr.textContent = ''; return; }
-  addr.textContent = ca;
   el.hidden = false;
+  el.classList.toggle('is-set', !!ca);
+  if (addr) addr.textContent = ca || 'coming soon';
+  if (copy) copy.hidden = !ca;
 }
 
 export async function copyText(text, nav = globalThis.navigator, doc = globalThis.document) {

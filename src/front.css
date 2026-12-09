@@ -308,7 +308,7 @@ button.teamchip, .teamchip {
 }
 button.teamchip { max-width: 220px; }
 .teamchip { justify-content: flex-start; }
-div.teamchip { cursor: default; max-width: 100%; width: max-content; align-self: flex-start; }
+div.teamchip { cursor: default; max-width: 100%; align-self: flex-start; }
 #teamLabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #carWho { white-space: normal; line-height: 1.35; }
 .front .chip, .teamchip .chip { width: 18px; height: 18px; flex: 0 0 auto; box-shadow: 2px 2px 0 #000; }
@@ -577,15 +577,22 @@ body:not(.touch) .help-touch { display: none; }
   /* keep the credit available to the START button's description, off the cramped footer */
   .voice-credit { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 }
-/* Community coin contract address: only on the home view, and only once the owner has set one (hidden attribute). */
-.coin-ca { flex: 0 0 auto; align-self: center; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 6px; max-width: 100%; margin-top: 4px; font-size: 10px; line-height: 1.3; color: #9fb4c8; text-shadow: 1px 1px 0 #000; }
+/* Community coin contract address: always visible on the home view ("coming soon" until the owner sets one). */
+.coin-ca { position: relative; z-index: 6; margin: 0 auto; flex: 0 0 auto; align-self: center; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 8px; width: auto; margin: 0; padding: 5px 12px; border: 2px solid #ffd23f; background: rgba(10, 16, 28, .92); box-shadow: 3px 3px 0 #000; font-size: 13px; line-height: 1.3; color: #ffd23f; font-weight: 700; letter-spacing: .06em; text-shadow: 1px 1px 0 #000; }
 .coin-ca[hidden], #menu[data-view="setup"] .coin-ca { display: none; }
-.coin-ca-addr { min-width: 0; max-width: 100%; font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; color: #e7f1fb; overflow-wrap: anywhere; user-select: all; }
-.coin-ca .mini { padding: 2px 8px; min-height: 24px; font-size: 10px; }
-.coin-ca-note { opacity: .75; letter-spacing: .04em; }
+.coin-ca-addr { min-width: 0; max-width: 100%; font: 700 13px/1.3 ui-monospace, Menlo, Consolas, monospace; color: #fff; overflow-wrap: anywhere; user-select: all; }
+.coin-ca:not(.is-set) .coin-ca-addr { user-select: none; font-family: inherit; letter-spacing: .08em; text-transform: lowercase; }
+.coin-ca-text { display: block; flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.coin-ca-addr { display: inline; margin-left: .5em; }
+.coin-ca .mini { padding: 2px 10px; min-height: 26px; font-size: 11px; }
+.coin-ca .mini[hidden] { display: none; }
+.coin-ca-note { opacity: .8; font-weight: 400; font-size: 11px; color: #cfe0f0; }
+@media (max-width: 480px) { .coin-ca, .coin-ca-addr { font-size: 12px; } }
 @media (max-height: 460px) {
-  #menu .coin-ca { margin-top: 0; font-size: 9px; flex-wrap: nowrap; }
-  #menu .coin-ca-addr { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+  #menu .coin-ca { padding: 2px 10px; font-size: 11px; flex-wrap: nowrap; }
+  #menu .coin-ca-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #menu .coin-ca-addr { font-size: 11px; }
+  #menu .coin-ca .mini { min-height: 22px; }
 }
 /* Cinematic camera owns the renderer and the DOM letterbox; HUD is display:none as well as hidden. */
 .intro-active #hud { display: none !important; visibility: hidden; }
@@ -943,7 +950,7 @@ body.touch.pit-box #voiceCaption {
 @media (max-aspect-ratio: 1/1) { #editor .card { height: 100%; } #editor #liveryStage { height: 32vh; flex: 0 0 auto; } #editor .editor-grid { flex: 1; } }
 @media (max-height: 460px) and (min-aspect-ratio: 1/1) {
   #editor .card { height: 100%; width: 100%; }
-  #editor #liveryStage { width: 40vw; height: auto; align-self: stretch; }
+  #editor #liveryStage { width: 40vw; height: auto; align-self: center; }
   #editor #edTabs button { min-height: 32px; font-size: 10px; }
   #editor .ed-pane .seg button { min-height: 34px; }
   #editor .ed-pane { gap: 5px; }
