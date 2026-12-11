@@ -6,10 +6,33 @@ import { remapStick } from './feel.js';
  *  steer: left stick X / D-pad left+right   gas: RT (7, analog)   brake: LT (6, analog)
  *  boost: LB (4) or LS click (10) or D-pad down (13)
  *  one-shots: X (2) pit, Y (3) camera, View/Back (8) autopilot, Menu/Start (9) pause
+ *  pit lane (tyre picker only): left stick highlights DRY / WET, A (0) or X (2) confirms
  */
-export const PAD = Object.freeze({ gas: 7, brake: 6, boostButtons: [4, 10, 13], left: 14, right: 15, pit: 2, camera: 3, autopilot: 8, pause: 9 });
+export const PAD = Object.freeze({ gas: 7, brake: 6, boostButtons: [4, 10, 13], left: 14, right: 15, confirm: 0, pit: 2, camera: 3, autopilot: 8, pause: 9 });
 export const TRIGGER_DEADZONE = 0.06;
 const trigger = (b) => { const v = b ? (b.value ?? (b.pressed ? 1 : 0)) : 0; return v > TRIGGER_DEADZONE ? v : 0; };
+/** Name of the pit button (PAD.pit) on the connected controller: 'X', the square on PlayStation pads, or null without one. */
+export function pitPadKey(pads) {
+  const p = Array.from(pads || []).find((g) => g && g.connected);
+  if (!p) return null;
+  return /playstation|dualshock|dualsense|054c/i.test(p.id || '') ? '□' : 'X';
+}
+/** Left stick travel that moves the pit tyre highlight, and the travel it must fall back under before it can move again. */
+export const PIT_STICK = Object.freeze({ push: 0.5, release: 0.3 });
+/**
+ * Pure step of the pit-lane tyre picker. DRY is left, WET is right; one move per push. The first sample, and the first
+ * after a gap (primed false), only records what is already held, so a stick or button carried in does nothing.
+ * `confirm` is true on a fresh A or X press.
+ */
+export function pitPickStep(prev, { x = 0, a = false, xBtn = false }) {
+  const primed = !!prev?.primed;
+  let hi = prev?.hi ?? null;
+  let armed = primed ? prev.armed : Math.abs(x) < PIT_STICK.release;
+  if (primed && armed && Math.abs(x) >= PIT_STICK.push) { hi = x < 0 ? 'dry' : 'wet'; armed = false; }
+  else if (Math.abs(x) < PIT_STICK.release) armed = true;
+  const confirm = primed && ((a && !prev.a) || (xBtn && !prev.xBtn));
+  return { primed: true, hi, armed, a, xBtn, confirm };
+}
 /** Pure read of one gamepad snapshot -> driving axes. */
 export function readPad(p) {
   const b = p?.buttons || [];
@@ -39,6 +62,7 @@ export class Input {
     this.touch = { gas: false, brake: false, boost: false };
     this.actions = []; // queued one-shots: 'camera','autopilot','mute','pit','tire:dry','tire:wet','pause'
     this.padPrev = [];
+    this.pit = null; // pit-lane tyre picker state (pitPickStep)
     this.out = { steer: 0, throttle: 0, brake: 0, boost: false };
     const GAME_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'];
     const typing = () => {
@@ -153,5 +177,27 @@ export class Input {
     o.steer = Math.max(-1, Math.min(1, steer)); o.throttle = throttle; o.brake = brake; o.boost = boost;
     return o;
   }
+  /**
+   * Gamepad read for the pit lane, where poll() is off: tyre picker only, no driving axes and no queued actions.
+   * It keeps poll()'s button history current, so a button still held at pit exit is not seen as a new press.
+   */
+  pollPit() {
+    let x = 0, a = false, xBtn = false;
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) {
+      if (!p || !p.connected) continue;
+      const ax = p.axes?.[0] || 0;
+      if (Math.abs(ax) > Math.abs(x)) x = ax;
+      a = a || !!p.buttons[PAD.confirm]?.pressed;
+      xBtn = xBtn || !!p.buttons[PAD.pit]?.pressed;
+      this.padPrev[p.index] = p.buttons.map((b) => b.pressed);
+    }
+    this.pit = pitPickStep(this.pit, { x, a, xBtn });
+    return this.pit;
+  }
+  /** The picker is not being read this frame (pause, autopilot): keep the highlight, ignore whatever is held on return. */
+  holdPit() { if (this.pit) this.pit.primed = false; }
+  /** Read live, not from poll(): poll() pauses on autopilot and in the pit lane, and the label must still follow the pad. */
+  get pitKey() { return pitPadKey(navigator.getGamepads ? navigator.getGamepads() : []); }
   takeActions() { const a = this.actions; this.actions = []; return a; }
 }

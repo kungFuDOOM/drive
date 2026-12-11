@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readPad, PAD } from './input.js';
+import { readPad, pitPadKey, pitPickStep, PAD } from './input.js';
 
 const snap = (pressed = {}, values = {}, axes = [0, 0]) => ({
   axes,
@@ -20,5 +20,22 @@ describe('xbox driving layout', () => {
     expect(readPad(snap({}, { 7: 0.03, 6: 0.03 }))).toMatchObject({ throttle: 0, brake: 0 });
     expect(readPad(snap({}, {}, [0.9, 0])).steer).toBeGreaterThan(0.5);
     expect(readPad(snap({ [PAD.left]: true })).steer).toBe(-1);
+  });
+  it('pit picker: one move per stick push, confirm on a fresh press, nothing from inputs carried in', () => {
+    let s = pitPickStep(null, { x: -1, a: true });
+    s = pitPickStep(s, { x: -1, a: true });
+    expect(s).toMatchObject({ hi: null, confirm: false });
+    s = pitPickStep(pitPickStep(s, { x: 0 }), { x: 0.8 });
+    expect(s).toMatchObject({ hi: 'wet', confirm: false });
+    s = pitPickStep(pitPickStep(s, { x: 0.4 }), { x: -0.8 }); // not back under the release threshold yet
+    expect(s.hi).toBe('wet');
+    s = pitPickStep(pitPickStep(s, { x: 0 }), { x: -0.8 });
+    expect(s.hi).toBe('dry');
+    expect(pitPickStep(s, { xBtn: true })).toMatchObject({ hi: 'dry', confirm: true });
+  });
+  it('names the pit button for the connected pad only', () => {
+    expect(pitPadKey([null, { connected: false, id: 'Xbox' }])).toBe(null);
+    expect(pitPadKey([null, { connected: true, id: 'Xbox 360 Controller' }])).toBe('X');
+    expect(pitPadKey([{ connected: true, id: 'DualSense (Vendor: 054c)' }])).toBe('□');
   });
 });

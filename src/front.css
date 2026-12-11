@@ -1450,3 +1450,16 @@ body.touch.pit-box #voiceCaption {
   .home-ticker .tk-clip * { touch-action: pan-x; }
   .home-ticker .tk-clip::-webkit-scrollbar { display: none; }
 }
+
+/* PIT: controller badge, and on touch its own large button on the right edge above GAS, away from the small top row. */
+#pitKey { display: inline-block; min-width: 1.5em; margin-left: .35em; border: 1px solid currentColor; border-radius: 50%; line-height: 1.4em; font-weight: 400; }
+body.touch #bPit {
+  position: fixed; right: calc(var(--sa-r) + 8px); bottom: calc(var(--sa-b) + var(--tb) + 22px);
+  width: var(--tb); height: clamp(48px, calc(var(--tb) * .75), 56px); padding: 0;
+  font-size: 16px; border-width: 2px; border-radius: 12px;
+}
+body.touch #pitKey { display: block; width: 1.5em; margin: 2px auto 0; font-size: .75em; }
+/* very short landscape: a full leaderboard reaches down the right edge, so step in beside it */
+@media (max-height: 360px) and (min-aspect-ratio: 1/1) {
+  body.touch #bPit { right: calc(var(--sa-r) + var(--pad) + max(var(--mm), 6.4 * var(--fs)) + 10px); }
+}
