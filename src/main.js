@@ -657,6 +657,7 @@ function updateBroadcast(dt) {
     const p = race.player;
     director.telemetry({
       phase: race.phase, player: p, rain: race.rain, wetness: race.wetness,
+      rainTarget: race.rainTarget, rainIn: race.rainAt - race.time, ambientRain: theme.style?.ambientRain,
       gaps: race.phase === 'racing' ? race.gaps(p) : {}, leaderId: race.order[0]?.id,
       time: voiceTime,
     }, voiceTime);

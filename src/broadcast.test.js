@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration, DEFAULT_BROADCAST, COOLDOWN, MAX_WET_CALLS, isWetPitCall, pitIsNeeded, tyreState, gapLines, eventCues, finishLine, engineerCues } from './broadcast.js';
+import { BroadcastDirector, broadcastSettings, updateBroadcastSettings, cutsceneDuration, DEFAULT_BROADCAST, COOLDOWN, MAX_WET_CALLS, isWetPitCall, pitIsNeeded, tyreState, gapLines, eventCues, finishLine, engineerCues, isDryTyreCall, DRY_ADVICE, PIT_QUIET } from './broadcast.js';
 import fs from 'node:fs';
 
 const p = (over = {}) => ({ pos: 5, laps: 2, wear: 0.2, tire: 'dry', surface: 'asphalt', v: 30, progress: 1000, lapsDone: 2, pit: { stage: 0, request: false }, ...over });
@@ -324,5 +324,34 @@ describe('wet weather pit call budget and cancellation', () => {
     const worn = d.tick(110, {});
     expect(worn.map((q) => q.id)).toContain('radio_box_box');
     expect(isWetPitCall(worn[0])).toBe(false);
+  });
+});
+
+describe('drying-track tyre advice', () => {
+  it('stays quiet in rain and after a stop, then says it once per real drying with a long cooldown', () => {
+    const d = new BroadcastDirector({ rng: () => 0 });
+    const said = [];
+    const onWets = p({ tire: 'wet' }), pitExit = p({ tire: 'wet', pit: { stage: 3, request: false } });
+    const run = (from, to, over = {}) => {
+      for (let t = from; t < to; t += 1) {
+        d.telemetry(state({ player: onWets, gaps: {}, ...over }), t);
+        if (d.tick(t, {}).some(isDryTyreCall)) said.push(t);
+      }
+    };
+    run(0, 100, { ambientRain: 0.72 }); // visibly raining, sim track dry
+    run(100, 110, { rainIn: 20 }); // rain due
+    expect(said).toEqual([]);
+    run(110, 111, { player: pitExit });
+    run(111, 300);
+    expect(said).toEqual([111 + PIT_QUIET]);
+    run(300, 310, { wetness: 0.2 }); // hovering near the threshold does not re-arm
+    run(310, 400);
+    expect(said).toHaveLength(1);
+    run(400, 410, { wetness: 0.4 }); // a real new wet spell
+    run(410, 420);
+    run(420, 421, { wetness: 0.4 }); // and another, inside the cooldown
+    run(421, 600);
+    expect(said).toHaveLength(3);
+    expect(said[2] - said[1]).toBeGreaterThanOrEqual(DRY_ADVICE.cooldown);
   });
 });
