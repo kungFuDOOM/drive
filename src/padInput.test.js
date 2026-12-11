@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readPad, PAD } from './input.js';
+import { readPad, pitPadKey, PAD } from './input.js';
 
 const snap = (pressed = {}, values = {}, axes = [0, 0]) => ({
   axes,
@@ -20,5 +20,10 @@ describe('xbox driving layout', () => {
     expect(readPad(snap({}, { 7: 0.03, 6: 0.03 }))).toMatchObject({ throttle: 0, brake: 0 });
     expect(readPad(snap({}, {}, [0.9, 0])).steer).toBeGreaterThan(0.5);
     expect(readPad(snap({ [PAD.left]: true })).steer).toBe(-1);
+  });
+  it('names the pit button for the connected pad only', () => {
+    expect(pitPadKey([null, { connected: false, id: 'Xbox' }])).toBe(null);
+    expect(pitPadKey([null, { connected: true, id: 'Xbox 360 Controller' }])).toBe('X');
+    expect(pitPadKey([{ connected: true, id: 'DualSense (Vendor: 054c)' }])).toBe('□');
   });
 });

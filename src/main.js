@@ -631,8 +631,9 @@ function showVoiceCaption(line, seconds = 4.8) {
   el.classList.remove('hidden'); el.dataset.channel = line.channel;
   el.dataset.muted = String(audio.muted || opts.voiceMuted || opts.voiceVolume === 0);
   el.querySelector('.voice-speaker').textContent = line.speaker || (line.channel === 'engineer' ? 'PIT WALL' : 'RACE CONTROL');
-  el.querySelector('.voice-text').textContent = line.caption.toUpperCase();
-  el.querySelector('.voice-sr').textContent = `${line.speaker || 'RACE CONTROL'}: ${line.caption}`;
+  const caption = line.id === 'radio_box_box' && input.pitKey ? `${line.caption}  ·  PRESS ${input.pitKey} TO PIT` : line.caption;
+  el.querySelector('.voice-text').textContent = caption.toUpperCase();
+  el.querySelector('.voice-sr').textContent = `${line.speaker || 'RACE CONTROL'}: ${caption}`;
   captionChannel = line.channel; captionUntil = voiceTime + seconds;
   refreshIntroCaptionPosition();
 }
@@ -1430,6 +1431,8 @@ function updateHud() {
   } else gp.classList.add('hidden');
   $('bPit').classList.toggle('on', p.pit.request || p.pit.stage > 0);
   $('bPit').classList.toggle('hidden', race.solo);
+  setTxt('pitKey', input.pitKey || '');
+  $('pitKey').classList.toggle('hidden', !input.pitKey);
   const bc = $('bc'); bc.classList.toggle('hidden', !p.pit.stage);
   document.body.classList.toggle('pit-box', !!p.pit.stage);
   if (p.pit.stage) setTxt('pitmsg', p.pit.stage === 2 ? (p.pit.choice ? 'SERVICE...' : 'CHOOSE TIRES') : p.pit.stage === 1 ? 'PIT LANE - CHOOSE' : 'PIT EXIT');

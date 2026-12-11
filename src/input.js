@@ -10,6 +10,12 @@ import { remapStick } from './feel.js';
 export const PAD = Object.freeze({ gas: 7, brake: 6, boostButtons: [4, 10, 13], left: 14, right: 15, pit: 2, camera: 3, autopilot: 8, pause: 9 });
 export const TRIGGER_DEADZONE = 0.06;
 const trigger = (b) => { const v = b ? (b.value ?? (b.pressed ? 1 : 0)) : 0; return v > TRIGGER_DEADZONE ? v : 0; };
+/** Name of the pit button (PAD.pit) on the connected controller: 'X', the square on PlayStation pads, or null without one. */
+export function pitPadKey(pads) {
+  const p = Array.from(pads || []).find((g) => g && g.connected);
+  if (!p) return null;
+  return /playstation|dualshock|dualsense|054c/i.test(p.id || '') ? '□' : 'X';
+}
 /** Pure read of one gamepad snapshot -> driving axes. */
 export function readPad(p) {
   const b = p?.buttons || [];
@@ -153,5 +159,7 @@ export class Input {
     o.steer = Math.max(-1, Math.min(1, steer)); o.throttle = throttle; o.brake = brake; o.boost = boost;
     return o;
   }
+  /** Read live, not from poll(): poll() pauses on autopilot and in the pit lane, and the label must still follow the pad. */
+  get pitKey() { return pitPadKey(navigator.getGamepads ? navigator.getGamepads() : []); }
   takeActions() { const a = this.actions; this.actions = []; return a; }
 }
