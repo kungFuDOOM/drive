@@ -122,6 +122,9 @@
   #board li i { display: inline-block; width: .7em; height: .7em; align-self: center; border: 1px solid #000; }
   #bc { bottom: calc(var(--sa-b) + 4px); left: 50%; transform: translateX(-50%); pointer-events: auto; text-align: center; font-size: .95em; }
   #bc button { margin: 0 3px; min-width: 7em; height: 2.4em; }
+  #bc button.hi { outline: 3px solid #ffe14a; outline-offset: 1px; } /* controller highlight, not yet chosen (.on = chosen) */
+  #pitHint { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: .75em; pointer-events: none; }
+  @media (max-aspect-ratio: 1/1) { body.touch #pitHint { bottom: calc(var(--tb) + 10px); } } /* portrait: clear of GAS / BRK */
   /* touch controls: bottom corners only */
   #touch { inset: 0; pointer-events: none; }
   #touch .tb { position: absolute; width: var(--tb); height: var(--tb); border-radius: 14px; border: 3px solid rgba(255,255,255,.55); background: rgba(10,16,26,.45); color: #fff; font: inherit; font-size: clamp(14px, 4.5vh, 26px); display: flex; align-items: center; justify-content: center; pointer-events: auto; }
@@ -248,6 +251,7 @@
       <ol id="board" class="panel"></ol>
     </div>
     <div id="bc" class="hidden px">
+      <span id="pitHint" class="hidden">◀ ▶ STICK · A CONFIRM</span>
       <span id="pitmsg">PIT LANE</span>
       <button class="ib" id="bDry">1 DRY</button><button class="ib" id="bWet">2 WET</button>
     </div>

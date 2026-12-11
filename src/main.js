@@ -1437,6 +1437,10 @@ function updateHud() {
   document.body.classList.toggle('pit-box', !!p.pit.stage);
   if (p.pit.stage) setTxt('pitmsg', p.pit.stage === 2 ? (p.pit.choice ? 'SERVICE...' : 'CHOOSE TIRES') : p.pit.stage === 1 ? 'PIT LANE - CHOOSE' : 'PIT EXIT');
   $('bDry').classList.toggle('on', p.pit.choice === 'dry'); $('bWet').classList.toggle('on', p.pit.choice === 'wet');
+  const padPick = p.pit.stage > 0 && p.pit.stage < 3 && !p.pit.choice && !race.autopilot && !p.finished && !!input.pitKey;
+  $('bDry').classList.toggle('hi', padPick && input.pit?.hi === 'dry'); $('bWet').classList.toggle('hi', padPick && input.pit?.hi === 'wet');
+  setTxt('pitHint', `◀ ▶ STICK · ${input.pitKey === '□' ? '✕' : 'A'} CONFIRM`);
+  $('pitHint').classList.toggle('hidden', !padPick);
   const sec = track.section[p.idx];
   if (sec !== lastSect) { lastSect = sec; $('sect').textContent = track.sections[sec].toUpperCase(); $('sect').classList.add('on'); sectTimer = 3; }
 }
@@ -1614,6 +1618,15 @@ function handleEvents() {
     else if (e.type === 'pit' && e.car.isPlayer) setMsg('TIRES CHANGED', 2);
   }
   race.events.length = 0;
+}
+/** Controller tyre choice while the car is in the pit lane (see Input.pollPit). */
+function pitPadFrame() {
+  const p = race?.player;
+  if (!p?.pit.stage) { input.pit = null; return; }
+  if (state !== 'racing' || race.autopilot || p.finished) { input.holdPit(); return; }
+  const pick = input.pollPit();
+  // stage 3 (pit exit) has no choice either, but a tyre set there would carry into the next stop
+  if (pick.confirm && p.pit.stage < 3 && !p.pit.choice) race.choosePitTire(pick.hi ?? (race.wetness > 0.25 ? 'wet' : 'dry'));
 }
 function handleActions() {
   for (const a of input.takeActions()) {
@@ -1898,6 +1911,7 @@ function frame(now) {
   if (rawDt > 0 && rawDt < 5) frameStats.add(rawDt * 1000, perfMem ? perfMem.usedJSHeapSize : -1);
   hudTimer -= dt;
   if (race && (state === 'racing' || state === 'paused')) handleActions();
+  pitPadFrame();
   if (race && state === 'cinematic') {
     if (holdSim) { /* stationary opening frame for visual tests */ }
     else if (intro?.advance(Math.min(rawDt, 8.5))) finishIntro();
