@@ -4,6 +4,13 @@ import LINES from '../public/audio/vo/lines.json' with { type: 'json' };
 export const DEFAULT_BROADCAST = Object.freeze({ cutscenes: true, voiceVolume: 0.75, voiceMuted: false });
 export const COOLDOWN = Object.freeze({ announcer: 8, engineer: 12, position: 24, offTrack: 40, tyres: 60, gaps: 64, push: 90, pitDecision: 50, wetWeather: 40 });
 export const MAX_WET_CALLS = 2;
+/**
+ * Slick/wet grip crosses near wetness 0.24 (physics.compoundGrip). Dry tyres are only advised well below it, with no rain at all;
+ * once said, the call re-arms only after the track is back at the crossover (or it is really raining again).
+ */
+export const DRY_ADVICE = Object.freeze({ wetness: 0.14, rain: 0.01, forecast: 45, rearmWetness: 0.24, rearmRain: 0.15, cooldown: 90 });
+/** No weather tyre advice for this long after leaving the pits: the driver has just chosen. */
+export const PIT_QUIET = 40;
 /** Minimum quiet time between any two non-critical lines, shared by both voices (was: none, only per-channel 3-3.7s). */
 export const MIN_GAP = 9;
 /** After a clip really ends, the next non-critical line waits this long (was 0.8s). */
@@ -35,13 +42,18 @@ export function updateBroadcastSettings(settings, patch = {}) {
 export function cutsceneDuration(mode, settings) {
   return broadcastSettings(settings).cutscenes ? mode === 'tt' ? 2.8 : 8.6 : 0;
 }
+/** Dry enough to advise slicks: nothing falling (including a theme's visual-only rain), none due soon, road clearly dry. */
+function trackIsDry(race) {
+  return finite(race.rain) < DRY_ADVICE.rain && finite(race.wetness) < DRY_ADVICE.wetness &&
+    !(race.rainTarget > 0) && !(race.rainIn <= DRY_ADVICE.forecast) && !(race.ambientRain > 0);
+}
 /** Must genuinely need service, with enough of the race left to use a new stint. */
 export function pitIsNeeded(player, race = {}) {
   if (!player || player.finished || player.pit?.stage > 0 || player.pit?.request) return false;
   if (Number.isFinite(race.laps) && finite(player.laps) >= race.laps - 1) return false;
   return finite(player.wear) >= 0.74 ||
     (player.tire === 'dry' && (finite(race.rain) >= 0.45 || finite(race.wetness) >= 0.32)) ||
-    (player.tire === 'wet' && finite(race.rain) < 0.05 && finite(race.wetness) < 0.14);
+    (player.tire === 'wet' && trackIsDry(race));
 }
 export function tyreState(player) {
   return finite(player?.wear) >= 0.68 ? 'critical' : finite(player?.wear) >= 0.48 ? 'warning' : 'ok';
@@ -57,6 +69,9 @@ export function finishLine(position) {
 }
 export function isWetPitCall(line) {
   return !!line && (line.wetCall === true || line.id === 'radio_wet_weather');
+}
+export function isDryTyreCall(line) {
+  return !!line && (line.dryCall === true || line.id === 'radio_dry_weather');
 }
 function cue(id, caption, priority = 30, extra = null) {
   if (!LINES[id]) return null;
@@ -96,12 +111,13 @@ export function engineerCues(state = {}) {
   const wetTrack = finite(state.rain) >= 0.45 || finite(state.wetness) >= 0.32;
   if (pitIsNeeded(p, state)) {
     const wetOnly = p.tire === 'dry' && finite(p.wear) < 0.74 && wetTrack;
-    out.push(cue('radio_box_box', `BOX BOX  PIT THIS LAP  ·  TYRES ${Math.round(finite(p.wear) * 100)}% WORN`, 100, wetOnly ? { wetCall: true } : null));
+    const dryOnly = p.tire === 'wet' && finite(p.wear) < 0.74;
+    out.push(cue('radio_box_box', `BOX BOX  PIT THIS LAP  ·  TYRES ${Math.round(finite(p.wear) * 100)}% WORN`, 100, wetOnly ? { wetCall: true } : dryOnly ? { dryCall: true } : null));
   }
   const tyres = tyreState(p);
   if (tyres !== 'ok') out.push(cue(tyres === 'critical' ? 'radio_tyre_critical' : 'radio_tyre_warning', `${tyres === 'critical' ? 'TYRES CRITICAL' : 'TYRE WEAR'}  ${Math.round(finite(p.wear) * 100)}% WORN`, tyres === 'critical' ? 75 : 45));
   if (!pitting && p.tire === 'dry' && finite(state.rain) >= 0.45) out.push(cue('radio_wet_weather', 'RAIN  ·  WET TYRES ADVISED', 80, { wetCall: true }));
-  if (p.tire === 'wet' && finite(state.rain) < 0.05 && finite(state.wetness) < 0.14) out.push(cue('radio_dry_weather', 'TRACK DRYING  ·  DRY TYRES ADVISED', 75));
+  if (!pitting && p.tire === 'wet' && trackIsDry(state)) out.push(cue('radio_dry_weather', 'TRACK DRYING  ·  DRY TYRES ADVISED', 75));
   if (state.reportGaps) out.push(...gapLines(state.gaps));
   if (state.time >= 50 && finite(state.gaps?.behind) >= 2.2) out.push(cue('radio_push', `PUSH NOW  ·  GAP BEHIND +${state.gaps.behind.toFixed(1)}s`, 40));
   if (state.finalLap) out.push(cue('radio_bring_home', null, 100));
@@ -128,6 +144,9 @@ export class BroadcastDirector {
     this.wetEvent = false;
     this.wetCalls = 0;
     this.wetSuppressed = false;
+    this.dryCalled = false;
+    this.wasInPit = false;
+    this.pitQuietUntil = 0;
   }
 
   dropPending(predicate) {
@@ -152,6 +171,8 @@ export class BroadcastDirector {
   }
 
   readyFor(line, time) {
+    if ((isWetPitCall(line) || isDryTyreCall(line)) && time < this.pitQuietUntil) return false;
+    if (isDryTyreCall(line) && (this.dryCalled || time + 1e-6 < (this.history.dryCall ?? -1e9))) return false;
     if (isWetPitCall(line)) {
       if (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS) return false;
       if (time + 1e-6 < (this.history.wetCall ?? -1e9)) return false;
@@ -192,6 +213,12 @@ export class BroadcastDirector {
     }
     this.wetSuppressed = player.tire === 'wet' || !!player.pit?.request || finite(player.pit?.stage) > 0;
     if (this.wetSuppressed || this.wetCalls >= MAX_WET_CALLS) this.dropPending(isWetPitCall);
+    const inPit = finite(player.pit?.stage) > 0;
+    if (this.wasInPit && !inPit) this.pitQuietUntil = time + PIT_QUIET;
+    this.wasInPit = inPit;
+    if (finite(state.rain) >= DRY_ADVICE.rearmRain || finite(state.wetness) >= DRY_ADVICE.rearmWetness) this.dryCalled = false;
+    if (player.tire !== 'wet' || inPit || player.pit?.request || !trackIsDry(state)) this.dropPending(isDryTyreCall);
+    if (inPit || time < this.pitQuietUntil) this.dropPending((l) => isWetPitCall(l) || isDryTyreCall(l));
     if (state.leaderId !== this.lastLeader) {
       if (this.lastLeader !== null) this.event({ type: 'leadchange' }, state, time);
       this.lastLeader = state.leaderId;
@@ -227,6 +254,10 @@ export class BroadcastDirector {
       this.wetCalls += 1;
       this.wetEvent = true;
       this.history.wetCall = time + COOLDOWN.wetWeather;
+    }
+    if (isDryTyreCall(line)) {
+      this.dryCalled = true;
+      this.history.dryCall = time + DRY_ADVICE.cooldown;
     }
     if (line.id.startsWith('radio_gap_')) {
       this.history.gap = time + 64; // no spam even if telemetry is sampled dozens of times/sec
