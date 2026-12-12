@@ -80,16 +80,46 @@ export const BRANDS = [
 ];
 export function brandTexture(i) {
   const [name, bg, fg] = BRANDS[i % BRANDS.length];
-  const c = document.createElement('canvas'); c.width = 256; c.height = 80;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 160;
   const g = c.getContext('2d');
-  g.fillStyle = bg; g.fillRect(0, 0, 256, 80);
-  g.fillStyle = fg; g.fillRect(0, 0, 256, 6); g.fillRect(0, 74, 256, 6);
-  for (let k = 0; k < 6; k++) g.fillRect(8 + k * 12, 14, 7, 7); // pixel stripe motif
-  g.font = 'bold 40px "Courier New", monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  let px = 40; g.font = `bold ${px}px "Courier New", monospace`;
-  while (g.measureText(name).width > 236 && px > 14) { px -= 2; g.font = `bold ${px}px "Courier New", monospace`; }
-  g.fillText(name, 128, 46);
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; t.colorSpace = THREE.SRGBColorSpace;
+  if (g?.fillRect) {
+    g.fillStyle = bg; g.fillRect(0, 0, 512, 160);
+    // Subtle top-to-bottom lighting gradient so flat boards read as printed enamel panels
+    if (g.createLinearGradient) {
+      const gr = g.createLinearGradient(0, 0, 0, 160);
+      if (gr?.addColorStop) {
+        gr.addColorStop(0, 'rgba(255,255,255,0.16)');
+        gr.addColorStop(0.48, 'rgba(255,255,255,0.0)');
+        gr.addColorStop(1, 'rgba(0,0,0,0.22)');
+        g.fillStyle = gr; g.fillRect(0, 0, 512, 160);
+      }
+    }
+    // Crisp motorsport diagonal speed stripes at both ends
+    g.fillStyle = fg;
+    g.fillRect(0, 0, 512, 11); g.fillRect(0, 149, 512, 11);
+    if (g.beginPath) {
+      g.globalAlpha = 0.22;
+      for (let k = 0; k < 3; k++) {
+        const ox = 18 + k * 24;
+        g.beginPath(); g.moveTo(ox, 149); g.lineTo(ox + 14, 149); g.lineTo(ox + 42, 11); g.lineTo(ox + 28, 11); g.closePath(); g.fill();
+        const rx = 494 - k * 24;
+        g.beginPath(); g.moveTo(rx, 149); g.lineTo(rx - 14, 149); g.lineTo(rx - 42, 11); g.lineTo(rx - 28, 11); g.closePath(); g.fill();
+      }
+      g.globalAlpha = 1;
+    }
+    // Subtle drop shadow + bold italic racing wordmark
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    let px = 76; g.font = `italic 900 ${px}px system-ui, "Segoe UI", sans-serif`;
+    while (g.measureText(name).width > 420 && px > 24) { px -= 4; g.font = `italic 900 ${px}px system-ui, "Segoe UI", sans-serif`; }
+    g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillText(name, 259, 86);
+    g.fillStyle = fg; g.fillText(name, 256, 83);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -253,13 +283,15 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
  * uniform grey sheen. No screen-space reflections. 8 texture taps (6 on Low).
  */
 export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt = 0.3, bump = 0.5 } = {}) {
-  const tex = detailTexture(), uWet = { value: 0 };
+  const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 };
   mat.userData.uWet = uWet;
+  mat.userData.uTime = uTime;
+  mat.userData.uRain = uRain;
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.tDetail = { value: tex }; sh.uniforms.uWet = uWet;
+    sh.uniforms.tDetail = { value: tex }; sh.uniforms.uWet = uWet; sh.uniforms.uTime = uTime; sh.uniforms.uRain = uRain;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; attribute vec4 aRoad; attribute vec2 aRoad2; varying vec4 vRoad; varying vec2 vRoad2;')
       .replace('#include <project_vertex>', WPOS_CHUNK + '\nvRoad = aRoad; vRoad2 = aRoad2;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet, uTime, uRain;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 wq = vWDet.xz;
         float rd = vRoad.x, rs = vRoad.y, rHalf = vRoad2.x, rLoad = vRoad2.y, rBrake = vRoad.w;
@@ -272,7 +304,7 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
         float sec = floor(rs / 83.0), secH = fract(sin(sec * 91.7 + 3.1) * 43758.5453);
         float tone = (1.0 + (dF - 0.5) * 0.3) * (1.0 + (dM - 0.5) * 0.3) * (1.0 + (dC - 0.5) * 0.3) * (0.86 + secH * 0.28) * (0.9 + stW * 0.2);
         float seam = (1.0 - smoothstep(0.0, 0.16, abs(fract(rs / 83.0) * 83.0 - 0.3))) * 0.22 + (1.0 - smoothstep(0.03, 0.14, abs(rd))) * 0.1;
-        vec3 road = diffuseColor.rgb * tone * (1.0 - seam) * (1.0 + chip * 0.55 - pit * 0.35);
+        vec3 road = diffuseColor.rgb * tone * (1.0 - seam) * (1.0 + chip * 0.58 - pit * 0.36);
         // dusty, sun-bleached edges where nobody drives
         float edge = smoothstep(rHalf - 2.6, rHalf - 0.1, abs(rd)) * (0.55 + 0.9 * dM);
         road = mix(road, road * 1.25 + vec3(${dust.map((v) => (v * 0.05).toFixed(4)).join(', ')}), edge * ${dustAmt.toFixed(3)});
@@ -284,24 +316,44 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
         float skid = smoothstep(0.56, 0.7, stF) * exp(-off * off / 9.0) * rBrake * 0.85;
         skid += smoothstep(0.69, 0.76, stF) * smoothstep(0.6, 0.75, dC) * 0.35;
         float rub = clamp((groove * 0.85 + skid) * ${rubber.toFixed(3)}, 0.0, 0.88);
-        diffuseColor.rgb = mix(road, vec3(0.016, 0.016, 0.018) * (0.8 + 0.4 * dF), rub);
+        diffuseColor.rgb = mix(road, vec3(0.015, 0.015, 0.018) * (0.8 + 0.4 * dF), rub);
         // standing water: dips (coarse / blotch noise), the drained edges and off the racing line (the line dries first)
         float pudH = dC * 0.4 + dM * 0.48 + dF * 0.12 + smoothstep(rHalf - 3.0, rHalf, abs(rd)) * 0.14 - lane * 0.12;
         float pud = smoothstep(0.78 - uWet * 0.13, 0.9 - uWet * 0.13, pudH) * smoothstep(0.05, 0.4, uWet);
-        diffuseColor.rgb *= 1.0 - pud * 0.5;`)
+        diffuseColor.rgb *= 1.0 - pud * 0.52;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.22 + edge * 0.05 - chip * 0.24 + pit * 0.08, 0.04, 1.0);
-        roughnessFactor = mix(roughnessFactor, 0.05, pud);`)
+        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.24 + edge * 0.05 - chip * 0.28 + pit * 0.08, 0.04, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.045, pud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef ROAD_BUMP
         {
           float bR = texture2D(tDetail, (wq + vec2(0.025, 0.0)) / 2.3).r, bU = texture2D(tDetail, (wq + vec2(0.0, 0.025)) / 2.3).r;
-          normal = normalize(normal + (viewMatrix * vec4((dF - bR), 0.0, (dF - bU), 0.0)).xyz * ${bump.toFixed(3)} * (1.0 - rub * 0.6) * (1.0 - pud));
+          vec2 nPert = vec2(dF - bR, dF - bU) * ${bump.toFixed(3)} * (1.0 - rub * 0.6) * (1.0 - pud);
+          // Animated raindrop ripple rings across standing puddles (fades cleanly with distance so zero shimmer)
+          if (pud > 0.05 && uRain > 0.03) {
+            float ripFade = (1.0 - smoothstep(22.0, 62.0, length(vViewPosition))) * pud * uRain;
+            if (ripFade > 0.01) {
+              vec2 rc = wq * 1.35;
+              vec2 ci = floor(rc), cf = fract(rc) - 0.5;
+              float ch = fract(sin(dot(ci, vec2(127.1, 311.7))) * 43758.5453);
+              float ph = fract(uTime * (1.4 + ch * 0.8) + ch * 6.283);
+              vec2 rv = cf - (vec2(ch, fract(ch * 13.7)) - 0.5) * 0.45;
+              float rd2 = length(rv);
+              float ring = sin((rd2 - ph * 0.46) * 42.0) * exp(-abs(rd2 - ph * 0.46) * 14.0) * (1.0 - ph);
+              nPert += normalize(rv + vec2(1e-4)) * ring * 0.24 * ripFade;
+            }
+          }
+          normal = normalize(normal + (viewMatrix * vec4(nPert.x, 0.0, nPert.y, 0.0)).xyz);
         }
         #endif`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef USE_ENVMAP
-        radiance *= 1.0 + pud * 0.45; // standing water is a mirror: the sky shows in it, the surrounding wet tarmac stays dark
+        {
+          // Grazing Fresnel boost: standing water mirrors the sky/neon vividly, dry polished rubber catches low-angle sun sheen
+          float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float fres = pow(1.0 - nv, 3.0);
+          radiance *= 1.0 + pud * (0.48 + 0.65 * fres) + rub * fres * 0.18;
+        }
         #endif`);
   };
   mat.customProgramCacheKey = () => `road${rubber}${dust}${dustAmt}${bump}`;

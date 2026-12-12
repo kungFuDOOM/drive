@@ -158,10 +158,13 @@ const officialRuns = createOfficialRuns({ save: dailySave, persist: () => persis
 let testRun = null; // the admin test session being driven: { trackId, weather }
 let rankAsk = 0; // which result screen is waiting for a leaderboard answer
 let sessionKind = 'quick', careerApplied = false, editorReturn = 'menu', editorState = null;
-const carFx = new CarFx(); carFx.addTo(scene); // pooled tyre smoke / dust / skid marks, one draw call each
+let previewRenderer = null, previewScene = null, previewCam = null, previewCar = null;
+const carFx = new CarFx(); carFx.addTo(scene); // pooled smoke / dust / skids / sparks / wet spray
 let lineGuide = null, boards = null, guideShown = false;
 const cam = { x: 0, y: 10, z: 0, yaw: 0, ly: 0 };
-let fovKick = 0, kerbWas = false, popTimer = 0, bannerTimer = 0, lastLights = -1, fxSpeed = 0;
+let fovKick = 0, kerbWas = false, popTimer = 0, bannerTimer = 0, lastLights = -1, fxSpeed = 0, fxBoost = 0;
+const _fxOpts = { wetness: 0, rain: 0, night: false };
+const _sunProj = new THREE.Vector3(), _camFwd = new THREE.Vector3();
 let wxRain = -1, wxWet = -1, litN = -1, litGo = null, mmTimer = 0, shake = 0, lastSect = -1, sectTimer = 0, msgTimer = 0, splitTimer = 0, hudTimer = 0, resultsTimer = null;
 const secBox = [...document.querySelectorAll('#secs span')];
 
@@ -1281,7 +1284,6 @@ function onRecruitDecline() {
 $('recruitAccept').addEventListener('click', onRecruitAccept);
 $('recruitDecline').addEventListener('click', onRecruitDecline);
 
-let previewRenderer = null, previewScene = null, previewCam = null, previewCar = null;
 let previewAngle = null, previewHold = null, previewHigh = null; // screenshot hook: a fixed viewing angle
 function ensurePreview() {
   if (previewRenderer) return;
@@ -1537,18 +1539,21 @@ function raceFeel(dt) {
   if (onKerb) shake = Math.max(shake, 0.1 * Math.min(1, p.v / 60));
   if (onKerb && !kerbWas) audio.beep?.(90, 0.04, 'square', 0.05);
   kerbWas = onKerb;
-  // locked tyre / flat spot: a small buzz through the chassis (camera shake, visual only)
+  // locked tyre / flat spot / wall scrape: a small buzz through the chassis (camera shake, visual only)
   if (racing && p.v > 20) shake = Math.max(shake, 0.105 * p.lockup, 0.055 * p.flat * Math.min(1, p.v / 50));
+  if (racing && p.scrape > 0 && p.v > 8) shake = Math.max(shake, 0.14 * Math.min(1, p.v / 55));
   // Short speed/kerb/lock-up rumble, deterministic in physics space (not per rendered frame).
-  if (racing && p.v > 65) shake = Math.max(shake, 0.013 * clamp((p.v - 65) / 25, 0, 1));
+  if (racing && p.v > 65) shake = Math.max(shake, 0.015 * clamp((p.v - 65) / 25, 0, 1));
   if (racing && opts.vibration && typeof navigator.vibrate === 'function') {
     const pattern = hapticPulse(onKerb, p.lockup, p.v), now = performance.now();
     if (pattern && now - hapticAt > 150) { navigator.vibrate(pattern); hapticAt = now; }
   }
-  // speed lines: above ~55% of top speed, stronger with boost / tow
-  const sp = racing ? clamp((p.v / vT - 0.55) / 0.4, 0, 1) * 0.75 + fovKick * 0.35 : 0;
-  const camFx = 0.3 + 0.7 * camW.chase; // overhead/map views: much subtler
-  fxSpeed += (Math.min(1, sp) * camFx - fxSpeed) * (1 - Math.exp(-dt * 4));
+  // speed lines & boost surge: above ~52% of top speed, stronger with boost / tow
+  const sp = racing ? clamp((p.v / vT - 0.52) / 0.42, 0, 1) * 0.78 + fovKick * 0.35 : 0;
+  const camFx = 0.25 + 0.75 * camW.chase; // overhead/map views: much subtler
+  fxSpeed += (Math.min(1, sp) * camFx - fxSpeed) * (1 - Math.exp(-dt * 4.5));
+  const bt = racing ? (p.boosting ? 1 : Math.min(1, (p.slip || 0) / 0.3) * 0.45) * camFx : 0;
+  fxBoost += (bt - fxBoost) * (1 - Math.exp(-dt * (bt > fxBoost ? 7 : 3)));
   const lat = clamp(p.latFrac || 0, 0, 1.25);
   audioAcc += dt;
   if (audioAcc >= 1 / 62) { const d = _drive; d.dt = audioAcc; audioAcc = 0; d.v = Math.abs(p.v); d.vTop = vT; d.throttle = p.input.throttle; d.brake = p.input.brake; d.lat = lat; d.lock = p.lockup; d.slip = p.wheelSlip; d.slipAngle = p.slipAngle; d.kerb = onKerb; d.on = racing || race.phase === 'countdown'; d.boosting = p.boosting; audio.drive(d); } // engine pitch needs ~60 Hz at most; 90/120 Hz frames skip alternate calls
@@ -1569,7 +1574,10 @@ function handleEvents() {
     else if (e.type === 'finallap') showBanner('FINAL LAP');
     else if (e.type === 'poschange') posPopup(e.from, e.to);
     else if (e.type === 'rain') setMsg('RAIN STARTING - WET TIRES?', 5);
-    else if (e.type === 'hit' && e.car.isPlayer) { shake = Math.max(shake, Math.min(1, 0.35 + e.power * 0.65)); audio.thump(); }
+    else if (e.type === 'hit') {
+      if (e.car) carFx.emitImpact(e.car, e.car._r || e.car, e.power, e.kind || 'wall');
+      if (e.car?.isPlayer) { shake = Math.max(shake, Math.min(1, 0.35 + e.power * 0.65)); audio.thump(); }
+    }
     else if (e.type === 'startline') { if (dailyRun) dailyRun.lapStartedAt = Date.now(); resetSectors(); setMsg(race.solo ? 'FLYING LAP' : 'LAP 1', 1.5); }
     else if (e.type === 'sector') {
       const b = secBox[e.sector];
@@ -1674,13 +1682,21 @@ function updateCamera(dt) {
   const nc = wc / wsum, no = wo / wsum, nf = wf / wsum;
   const sp = clamp(p.v / 80, 0, 1);
   springField(cam, 'motionLag', (p.yawRate || 0) * 0.035, 5, dt);
+  springField(cam, 'accelFeel', clamp((p.longAcc || 0) / 36, -1, 1), 6, dt);
   const pitZoom = p.pit.stage ? 1 : 0;
   ov.pz = (ov.pz ?? 0) + (pitZoom - (ov.pz ?? 0)) * (1 - Math.exp(-dt * 2.5));
   // -- chase: critically damped follow (offset + heading), height relative to the road under the camera,
   //    pulled in along the car->camera ray when it would leave the wall corridor (see chaseCam.js)
-  const chaseFov = fovFor(58 + sp * 6, 62, 92);
+  const chaseFov = fovFor(57.5 + Math.pow(sp, 1.35) * 7.8 + (cam.accelFeel || 0) * 1.4, 62, 92);
   const cr = chaseStep(cam, p, track, dt, { fovDeg: chaseFov, aspect: camera.aspect, motionLag: cam.motionLag });
   pC.fromArray(cr.pos); lC.fromArray(cr.look);
+  // Subtle forward compression under heavy braking (moves closer to the car -> strictly safer against walls)
+  const brakePull = Math.max(0, -(cam.accelFeel || 0)) * 0.24 * nc;
+  if (brakePull > 0.002) {
+    _dir.subVectors(lC, pC);
+    const dl = _dir.length();
+    if (dl > 2) pC.addScaledVector(_dir, brakePull / dl);
+  }
   // -- overhead: rig math lives in overheadCam.js (behind + above, 40deg pitch, fixed FOV); smooth the car/heading it follows
   const portrait = camera.aspect < 1;
   overheadFollow(ov, p, dt);
@@ -1709,7 +1725,7 @@ function updateCamera(dt) {
   camera.lookAt(lookV);
   // The sprung rig supplies the motion lag; this small signed roll follows real yaw, never random steering noise.
   camera.rotateZ(clamp((p.signedLatAcc || 0) * 0.00032 + (p.slipAngle || 0) * 0.16, -0.022, 0.022) * nc);
-  camera.fov = (chaseFov + fovKick * 6) * nc + (ovFov + fovKick * 2.5) * no + fFov * nf; camera.near = Math.max(0.5, dist * 0.12 * (1 - nc)); camera.far = (1500 + dist * 3) * drawScale; camera.updateProjectionMatrix();
+  camera.fov = (chaseFov + fovKick * 5.8) * nc + (ovFov + fovKick * 2.5) * no + fFov * nf; camera.near = Math.max(0.5, dist * 0.12 * (1 - nc)); camera.far = (1500 + dist * 3) * drawScale; camera.updateProjectionMatrix();
   // shadow / fog focus follows what we are looking at
   // chase: a tight preset-sized sun frustum (sharp car shadows) pushed ~35 % of its size ahead of the look point, so it covers
   // what is in view rather than what is behind; overhead / full cams keep their wide frustum
@@ -1756,7 +1772,10 @@ function syncMeshes(dt, wheelDt = dt) {
     st.brake = c.brk; st.rain = race.rain; st.roll = r.roll; st.pitch = r.pitch; st.s = r.s; st.lift = c.isPlayer ? theme.fx.lift : 0;
     if (m.tire !== c.tire) m.setTire(c.tire);
     animateCar(m, st, wheelDt);
-    carFx.emitCar(c, m, r, dt, c.cls.id);
+    _fxOpts.wetness = Math.max(race.wetness, theme.style.ambientWet || 0);
+    _fxOpts.rain = Math.max(race.rain, theme.style.ambientRain || 0);
+    _fxOpts.night = !!theme.style.night;
+    carFx.emitCar(c, m, r, dt, c.cls.id, _fxOpts);
     if (m.mark) { m.mark.visible = camW.chase < 0.5; m.mark.scale.setScalar(1); }
     m.group.scale.setScalar(1 + 3 * camW.full);
   }
@@ -1823,9 +1842,10 @@ function setQuality(level) {
   const lod = tier.wheelLod;
   setWheelLod(lod); for (const m of meshes) m.syncWheelLod?.(); ghostMesh?.syncWheelLod?.();
   setBodyLod(tier.bodyLod); for (const m of meshes) m.syncBodyLod?.(); ghostMesh?.syncBodyLod?.();
+  carFx.setQuality(perf.level, rainFxScale);
   if (sh.on) shadowCad.force();
 }
-const isLowTierBloom = (s) => s.bloom === 'low' && s.preset === 'low';
+function isLowTierBloom(s) { return s.bloom === 'low' && s.preset === 'low'; }
 /** Apply a full graphics settings snapshot live without reload. */
 function applySettings(next, prev = null, syncSave = true) {
   gfxSettings = next;
@@ -1851,7 +1871,7 @@ function applySettings(next, prev = null, syncSave = true) {
     setQuality(Math.min(perf.level, detailMax));
   }
 
-  if (!prev || prev.weatherFx !== next.weatherFx) theme?.setRainScale?.(rainFxScale);
+  if (!prev || prev.weatherFx !== next.weatherFx) { theme?.setRainScale?.(rainFxScale); carFx.setQuality(perf.level, rainFxScale); }
   if (!prev || prev.drawDist !== next.drawDist) {
     theme?.setDrawScale?.(drawScale);
     camera.far = 1500 * drawScale;
@@ -1954,7 +1974,7 @@ function frame(now) {
   if (state === 'paused') {
     audio.engine(0, 1, 0, false);
   }
-  if (state !== 'racing') fxSpeed *= 0.8;
+  if (state !== 'racing') { fxSpeed *= 0.8; fxBoost *= 0.8; }
   if (state === 'menu' || state === 'daily' || state === 'leaderboard' || state === 'career' || state === 'standings' || state === 'profile') {
     // idle orbit over whichever circuit this screen is showing
     const t = now / 1000 * 0.08, c = track.at(((t * 300) % track.length));
@@ -1974,7 +1994,26 @@ function frame(now) {
   }
   if (state === 'editor') renderPreview();
   theme.update(dt, camera, viewInfo);
-  { const fxo = theme.fx, F = post.fx; F.speed = fxSpeed; F.rain = fxo.rain * rainFxScale; F.time = fxo.time; F.sat = fxo.sat; F.tint = fxo.tint; }
+  {
+    const fxo = theme.fx, F = post.fx;
+    F.speed = fxSpeed; F.boost = fxBoost;
+    F.blurQuality = perf.level; // 0 = Low (0 extra blur/CA/glare/droplet taps), 1 = Med (3-tap), 2 = High (5-tap)
+    F.rain = fxo.rain * rainFxScale; F.time = fxo.time; F.sat = fxo.sat; F.tint = fxo.tint;
+    // Project daytime sun into screen UV for tasteful anamorphic sun glare on Med/High (0 cost on Low / night / heavy rain)
+    const si = perf.level > 0 ? theme.getSunInfo?.() : null;
+    if (si && !si.night && si.sunGlow > 0.05 && fxo.rain < 0.85) {
+      camera.getWorldDirection(_camFwd);
+      const facing = _camFwd.dot(si.dir);
+      if (facing > 0.3) {
+        _sunProj.copy(camera.position).addScaledVector(si.dir, 500).project(camera);
+        const vis = smooth01(clamp((facing - 0.3) / 0.55, 0, 1)) * (1 - fxo.rain) * Math.min(1, si.sunGlow * 1.1) * 0.55 * (0.35 + 0.65 * camW.chase);
+        F.sunX = _sunProj.x * 0.5 + 0.5;
+        F.sunY = _sunProj.y * 0.5 + 0.5;
+        F.sunVis = vis;
+        F.sunCol[0] = si.color.r; F.sunCol[1] = si.color.g; F.sunCol[2] = si.color.b;
+      } else F.sunVis = 0;
+    } else F.sunVis = 0;
+  }
   watchPerf(Math.min(0.5, rawDt));
   if (gfxSettings.showFps && fpsBadge) {
     fpsBadgeTimer -= rawDt;

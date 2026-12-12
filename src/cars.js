@@ -882,17 +882,19 @@ function blobTexture() {
 //   glass  0.05 / 0    / coat 1.0   visor, aeroscreen
 //   rubber 0.85 / 0                 tyres
 // The weave runs in car space (not world space): a world-space pattern would swim across the bodywork as the car moves.
+const uCarWet = { value: 0 };
 function surfaceShader(mat, physical) {
   const pick = (paint, carbon, metal, glass, rubber, matte = paint, flake = paint, chrome = paint) => `(sPaint * ${paint.toFixed(3)} + sCarbon * ${carbon.toFixed(3)} + sMetal * ${metal.toFixed(3)} + sGlass * ${glass.toFixed(3)} + sRubber * ${rubber.toFixed(3)} + sMatte * ${matte.toFixed(3)} + sFlake * ${flake.toFixed(3)} + sChrome * ${chrome.toFixed(3)})`;
   // body paint follows the brief; a "painted" wheel part (white marker spoke, hub nut) is satin alloy paint without clear-coat
   const rough = physical ? pick(0.3, 0.45, 0.3, 0.05, 0.85, 0.82, 0.34, 0.07) : pick(0.42, 0.45, 0.3, 0.05, 0.85);
   const metal = physical ? pick(0.05, 0.2, 0.9, 0, 0, 0, 0.72, 1) : pick(0.25, 0.2, 0.9, 0, 0);
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCarWet = uCarWet;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSurf;\nvarying float vSurf;\nvarying vec3 vCarP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf; vCarP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSurf;\nvarying vec3 vCarP;')
+      .replace('#include <common>', '#include <common>\nvarying float vSurf;\nvarying vec3 vCarP;\nuniform float uCarWet;')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float sId = floor(vSurf + 0.5);
         float sCarbon = float(sId == 1.0), sMetal = float(sId == 2.0), sGlass = float(sId == 3.0), sRubber = float(sId == 4.0);
@@ -900,6 +902,9 @@ function surfaceShader(mat, physical) {
         float sPaint = 1.0 - sCarbon - sMetal - sGlass - sRubber - sMatte - sFlake - sChrome;
         roughnessFactor = ${rough};
         {
+          // Subtle vertical contact occlusion near the floor / bargeboards for grounded 3D bodywork depth
+          float floorAO = mix(0.84, 1.0, smoothstep(0.08, 0.36, vCarP.y));
+          diffuseColor.rgb *= floorAO;
           // carbon twill: 8 mm tows, alternate cells run along x / y; only drawn while a tow covers a few pixels
           vec2 wv = (vCarP.xz + vCarP.y * vec2(0.71, 0.53)) * 125.0;
           float wFade = sCarbon * (1.0 - smoothstep(0.25, 0.7, max(fwidth(wv.x), fwidth(wv.y))));
@@ -908,24 +913,44 @@ function surfaceShader(mat, physical) {
           float tow = 1.0 - abs(mix(wf.x, wf.y, warp) - 0.5) * 2.0; // 0 at the tow edge, 1 on its crown
           diffuseColor.rgb *= 1.0 + wFade * ((warp - 0.5) * 0.5 + (tow - 0.5) * 0.4);
           roughnessFactor += wFade * (0.5 - tow) * 0.2;
+          // Fine metallic paint flake micro-sparkle in car space (fades smoothly at distance)
+          if (sFlake > 0.5) {
+            vec2 fl = (vCarP.xz + vCarP.y * vec2(0.41, 0.89)) * 220.0;
+            float fFade = 1.0 - smoothstep(0.3, 0.8, max(fwidth(fl.x), fwidth(fl.y)));
+            vec2 fc = floor(fl);
+            float fh = fract(sin(dot(fc, vec2(127.1, 311.7))) * 43758.5453);
+            float glint = smoothstep(0.82, 0.98, fh) * fFade;
+            roughnessFactor = max(0.08, roughnessFactor - glint * 0.22);
+            diffuseColor.rgb *= 1.0 + glint * 0.16;
+          }
+          // Wet rain sheen: dampens diffuse slightly and tightens roughness on bodywork and rubber
+          if (uCarWet > 0.02) {
+            float wetMask = 1.0 - sGlass;
+            diffuseColor.rgb *= 1.0 - uCarWet * 0.08 * wetMask;
+            roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, uCarWet * wetMask);
+          }
         }`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
         metalnessFactor = ${metal};`)
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #if defined( RE_IndirectSpecular )
         {
-          // bare metal and glass live on their reflection; rubber barely reflects
+          // bare metal and glass live on their reflection; rubber barely reflects; grazing Fresnel lifts automotive curve highlights
           float sEnv = ${pick(1, 1, 2.2, 2.2, 0.5, 0.45, 1.7, 2.6)};
+          float nvCar = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float rimLift = 1.0 + pow(1.0 - nvCar, 3.0) * (0.32 * (sPaint + sFlake + sGlass) + 0.22 * uCarWet);
           radiance *= sEnv;
+          radiance *= rimLift;
           #ifdef USE_CLEARCOAT
-          clearcoatRadiance *= sEnv;
+          clearcoatRadiance *= sEnv * (1.0 + 0.35 * uCarWet + pow(1.0 - nvCar, 2.5) * 0.38);
           #endif
         }
         #endif`);
     if (physical) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
         material.clearcoat = ${pick(0.8, 0.3, 0, 1, 0, 0, 1, 0)};
-        material.clearcoatRoughness = min(${pick(0.16, 0.3, 0.3, 0.045, 0.3)} + geometryRoughness, 1.0);
+        material.clearcoat = clamp(material.clearcoat + uCarWet * 0.25 * (1.0 - sRubber), 0.0, 1.0);
+        material.clearcoatRoughness = min(mix(${pick(0.16, 0.3, 0.3, 0.045, 0.3)}, 0.06, uCarWet * 0.7) + geometryRoughness, 1.0);
         #endif`);
   };
   mat.customProgramCacheKey = () => 'carSurf' + (physical ? 'P' : 'S');
@@ -1156,6 +1181,10 @@ export function disposeCar(car) {
  */
 export function setCarEnv(tex) {
   bodyMat.envMap = wheelMat.envMap = decalMat.envMap = tex || null; // the renderer notices the envMap swap itself (no needsUpdate / recompile churn)
+}
+/** Dynamic rain wetness on cars (0 = dry, 1 = soaked): boosts clearcoat gloss and Fresnel rain sheen across bodywork and tyres. */
+export function setCarWet(wet = 0) {
+  uCarWet.value = clamp(wet || 0, 0, 1);
 }
 export const sharedMaterials = { bodyMat, wheelMat, shadowMat, ghostMat, lampMat };
 
