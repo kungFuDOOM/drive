@@ -1,5 +1,4 @@
-// Theme "Forest" (Dripwood Vale): overcast woods, standing rain, puddles. The wet look is visual;
-// grip still comes from the race weather, so a dry session is not a wet-setup race.
+// Theme "Forest" (Dripwood Vale): overcast woods. Rain, puddles and wet road appear only when the race weather is actually wet.
 import { createCircuitDay } from './circuitDay.js';
 
 export const FOREST_STYLE = {
@@ -21,8 +20,8 @@ export const FOREST_STYLE = {
   treeMaxH: 36,
   treeScale: 1.12,
   puddles: true,
-  ambientRain: 0.72,
-  ambientWet: 0.66,
+  ambientRain: 0,     // no cosmetic rain: the look follows the real weather only
+  ambientWet: 0,
   rainParticles: true,
   clouds: true,
   cloudCover: 0.97, // closed overcast: no blue gaps

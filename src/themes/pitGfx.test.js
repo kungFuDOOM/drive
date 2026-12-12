@@ -36,7 +36,7 @@ function cost(scene) {
 const BEFORE = {
   citadel: { 0: { tris: 1371060, shadow: 80 }, 1: { tris: 1069345, shadow: 461 }, 2: { tris: 1386660, shadow: 461 } },
   highpine: { 0: { tris: 1121958, shadow: 74 }, 1: { tris: 879980, shadow: 458 }, 2: { tris: 1126158, shadow: 458 } },
-  dripwood: { 0: { tris: 1279688, shadow: 74 }, 1: { tris: 1002084, shadow: 440 }, 2: { tris: 1295288, shadow: 440 } },
+  dripwood: { 0: { tris: 1279688, shadow: 73 }, 1: { tris: 1002084, shadow: 439 }, 2: { tris: 1295288, shadow: 439 } },
   desert: { 0: { tris: 578334, shadow: 91 }, 1: { tris: 510730, shadow: 156 }, 2: { tris: 583734, shadow: 156 } },
   lampwick: { 0: { tris: 291260, shadow: 78 }, 1: { tris: 257662, shadow: 106 }, 2: { tris: 291260, shadow: 106 } },
   coastal: { 0: { tris: 974756, shadow: 84 }, 1: { tris: 831584, shadow: 329 }, 2: { tris: 986756, shadow: 329 } },
