@@ -388,6 +388,7 @@ function showMenu(view) {
   if ($('menu-btn')) $('menu-btn').textContent = 'MENU';
   dailyUi.render();
   if (opts.track !== track.id) setTrack(opts.track);
+  theme.setWeather({ rain: 0, wetness: 0 }); setCarEnv(scene.environment); // menus start dry unless a race is set to rain
   refreshMenu();
   focusPrimary();
   syncMusic();
@@ -433,7 +434,7 @@ function showDailyBackdrop() {
   const day = dailyUi.today(), { trackId } = dailyMap(day);
   if (!findTrack(trackId)) { loadDayTrack(day, day).then((ok) => { if (ok && (state === 'daily' || state === 'leaderboard') && findTrack(trackId)) showDailyBackdrop(); }); return; }
   setTrack(trackId, false);
-  theme.setWeather({ rain: 0, wetness: 0 }); setCarEnv(scene.environment);
+  theme.setWeather({ rain: dailyMap(day).twist === 'rain' ? 1 : 0, wetness: dailyMap(day).twist === 'rain' ? 1 : 0 }); setCarEnv(scene.environment);
 }
 function dailyGoalText() {
   const counts = lapCounts(dailyRun.dayId, dailyRun.lapStartedAt ?? Date.now());
@@ -517,7 +518,7 @@ dailyUi.render();
 function loadReplayMap(map) {
   setTrack(map.trackId, false);
   lineGuide?.setEnabled(false);
-  theme.setWeather({ rain: 0, wetness: map.twist === 'rain' ? 1 : 0 }); setCarEnv(scene.environment);
+  theme.setWeather({ rain: map.twist === 'rain' ? 1 : 0, wetness: map.twist === 'rain' ? 1 : 0 }); setCarEnv(scene.environment);
   theme.setStartLights(0, false);
   return track;
 }
@@ -1772,7 +1773,7 @@ function syncMeshes(dt, wheelDt = dt) {
     st.brake = c.brk; st.rain = race.rain; st.roll = r.roll; st.pitch = r.pitch; st.s = r.s; st.lift = c.isPlayer ? theme.fx.lift : 0;
     if (m.tire !== c.tire) m.setTire(c.tire);
     animateCar(m, st, wheelDt);
-    _fxOpts.wetness = race.wetness; // sessions show the race weather only (see setAmbientWeather)
+    _fxOpts.wetness = race.wetness;
     _fxOpts.rain = race.rain;
     _fxOpts.night = !!theme.style.night;
     carFx.emitCar(c, m, r, dt, c.cls.id, _fxOpts);
@@ -1993,7 +1994,6 @@ function frame(now) {
     theme.setPit(p.pit.stage || p.pit.request ? { stage: p.pit.stage, request: p.pit.request, serv: p.pit.serv, choice: p.pit.choice, teamIndex: p.teamIndex, colors: { c1: p.team.c1, c2: p.team.c2 }, car: p.mesh } : null);
   }
   if (state === 'editor') renderPreview();
-  theme.setAmbientWeather?.(!(state === 'racing' || state === 'paused' || state === 'results' || state === 'replay' || (state === 'cinematic' && !!race)));
   theme.update(dt, camera, viewInfo);
   {
     const fxo = theme.fx, F = post.fx;

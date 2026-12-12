@@ -36,21 +36,23 @@ describe('daily weather and starting tyres agree', () => {
   });
 });
 
-describe('forest standing rain is menu scenery, not race weather', () => {
+describe('no cosmetic rain: the forest look follows the real weather everywhere', () => {
   let scene, theme;
   beforeAll(() => {
     stubDocument();
     scene = new THREE.Scene();
-    const def = ardenne;
-    theme = createTheme(def.theme);
-    theme.build(scene, new Track(def));
+    theme = createTheme(ardenne.theme);
+    theme.build(scene, new Track(ardenne));
   }, 60000);
 
-  it('a dry session on the forest map looks dry, menus keep the standing rain, real rain still shows', () => {
+  it('no theme keeps a cosmetic rain or wet floor', async () => {
+    const { FOREST_STYLE } = await import('./themes/forest.js');
+    expect(FOREST_STYLE.ambientRain || 0).toBe(0);
+    expect(FOREST_STYLE.ambientWet || 0).toBe(0);
+  });
+
+  it('dry weather looks dry (menus, daily preview and races alike), wet weather still looks wet', () => {
     const puddles = () => theme.group.getObjectByName('puddles');
-    theme.setWeather({ rain: 0, wetness: 0 });
-    expect(theme.fx.rain).toBeGreaterThan(0.5); // menu: forest mood
-    theme.setAmbientWeather(false);
     theme.setWeather({ rain: 0, wetness: 0 });
     expect(theme.fx.rain).toBe(0);
     expect(puddles()?.visible).toBe(false);
@@ -58,8 +60,7 @@ describe('forest standing rain is menu scenery, not race weather', () => {
     expect(theme.fx.rain).toBe(1);
     expect(puddles()?.visible).toBe(true);
     theme.setWeather({ rain: 0, wetness: 0 });
-    theme.setAmbientWeather(true);
-    expect(theme.fx.rain).toBeGreaterThan(0.5);
-    expect(puddles()?.visible).toBe(true);
+    expect(theme.fx.rain).toBe(0);
+    expect(puddles()?.visible).toBe(false);
   });
 });
