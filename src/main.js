@@ -1772,8 +1772,8 @@ function syncMeshes(dt, wheelDt = dt) {
     st.brake = c.brk; st.rain = race.rain; st.roll = r.roll; st.pitch = r.pitch; st.s = r.s; st.lift = c.isPlayer ? theme.fx.lift : 0;
     if (m.tire !== c.tire) m.setTire(c.tire);
     animateCar(m, st, wheelDt);
-    _fxOpts.wetness = Math.max(race.wetness, theme.style.ambientWet || 0);
-    _fxOpts.rain = Math.max(race.rain, theme.style.ambientRain || 0);
+    _fxOpts.wetness = race.wetness; // sessions show the race weather only (see setAmbientWeather)
+    _fxOpts.rain = race.rain;
     _fxOpts.night = !!theme.style.night;
     carFx.emitCar(c, m, r, dt, c.cls.id, _fxOpts);
     if (m.mark) { m.mark.visible = camW.chase < 0.5; m.mark.scale.setScalar(1); }
@@ -1993,6 +1993,7 @@ function frame(now) {
     theme.setPit(p.pit.stage || p.pit.request ? { stage: p.pit.stage, request: p.pit.request, serv: p.pit.serv, choice: p.pit.choice, teamIndex: p.teamIndex, colors: { c1: p.team.c1, c2: p.team.c2 }, car: p.mesh } : null);
   }
   if (state === 'editor') renderPreview();
+  theme.setAmbientWeather?.(!(state === 'racing' || state === 'paused' || state === 'results' || state === 'replay' || (state === 'cinematic' && !!race)));
   theme.update(dt, camera, viewInfo);
   {
     const fxo = theme.fx, F = post.fx;

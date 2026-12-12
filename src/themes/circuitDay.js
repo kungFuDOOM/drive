@@ -713,7 +713,7 @@ export function createCircuitDay(styleOverrides) {
         const s0 = i * T.ds;
         pud.quad(at(s0, d - w, 0.055), at(s0 + len, d - w * 0.8, 0.055), at(s0 + len, d + w * 0.85, 0.055), at(s0, d + w, 0.055), PUD[i % 3]);
       }
-      addMesh(pud, mats.decal2, 'puddles');
+      puddleMesh = addMesh(pud, mats.decal2, 'puddles');
     }
 
     // ---- barriers: concrete + catch fence, Armco guardrail, stone, city blocks ----
@@ -2383,10 +2383,21 @@ export function createCircuitDay(styleOverrides) {
   const cBot = [new THREE.Color(S.sky.bot), new THREE.Color(S.sky.rainBot)];
   const tmpCol = new THREE.Color();
   let envPost = null, envKey = null;
+  let ambientOn = true, puddleMesh = null;
+  /** Show (menus) or hide (race, pause, results, replay) the theme's standing rain, puddles and wet road. */
+  function setAmbientWeather(on) {
+    on = !!on;
+    if (on === ambientOn) return;
+    ambientOn = on;
+    setWeather({});
+  }
   function setWeather(w) {
     state.rain = clamp(w.rain ?? state.rain, 0, 1); state.wet = clamp(w.wetness ?? state.wet, 0, 1);
     if (!scene) return;
-    const r = Math.max(state.rain, S.ambientRain || 0), wt = Math.max(state.wet, S.ambientWet || 0);
+    // ambient (standing) rain is scenery for menus only: while a session is shown the look follows the race weather,
+    // so a dry daily on a forest map does not look wet while everyone drives dry tyres
+    const r = Math.max(state.rain, ambientOn ? S.ambientRain || 0 : 0), wt = Math.max(state.wet, ambientOn ? S.ambientWet || 0 : 0);
+    if (puddleMesh) puddleMesh.visible = ambientOn || wt > 0.05;
     visRain = r;
     sky.material.uniforms.top.value.copy(cTop[0]).lerp(cTop[1], r);
     sky.material.uniforms.bot.value.copy(cBot[0]).lerp(cBot[1], r);
@@ -2681,5 +2692,5 @@ export function createCircuitDay(styleOverrides) {
 
   const getSunInfo = () => sun ? { dir: sun.userData.dir, color: sun.color, night: !!S.night, sunGlow: S.sky.sunGlow ?? 0 } : null;
 
-  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, setRainScale, setDrawScale, applyMood, getSunInfo, fx, get quality() { return quality; } };
+  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, setAmbientWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, setRainScale, setDrawScale, applyMood, getSunInfo, fx, get quality() { return quality; } };
 }
