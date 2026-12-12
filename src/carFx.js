@@ -1,7 +1,9 @@
 // Cheap car effects, all pooled in typed arrays (no per-frame allocation, deterministic - no Math.random):
-//  * particles: dust (grass / gravel), lock-up tyre smoke   -> ONE THREE.Points draw call for the whole field
-//  * skid marks: ring buffer of quads on the asphalt written while the front tyres are locked -> ONE mesh
-// The simulation state (car.lockup, car.wheelSlip, car.surface, ...) decides what is emitted; this module only draws.
+//  * particles: dust (grass / gravel), lock-up tyre smoke        -> ONE THREE.Points draw call for the whole field
+//  * skid marks: ring buffer of quads on the asphalt             -> ONE mesh
+//  * sparks: velocity-stretched HDR streaks (scrapes, hits, kerb bottoming) -> ONE mesh (hidden when idle)
+//  * spray: rooster-tail wet road & rain mist behind rear tyres  -> ONE THREE.Points draw call (hidden when dry/off)
+// The simulation state (car.lockup, car.wheelSlip, car.surface, car.scrape, car.cHit, race.wetness, ...) drives emission.
 import * as THREE from 'three';
 import { WHEEL_POS } from './cars.js';
 
@@ -19,8 +21,31 @@ function puffTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+/** Multi-lobe feathered mist puff for wet-road rooster-tail spray. Null in Node (tests have no canvas). */
+function sprayTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext?.('2d');
+  if (!g?.createRadialGradient) return null;
+  const lobes = [[32, 32, 28, 0.52], [23, 27, 17, 0.34], [41, 29, 16, 0.32], [30, 41, 16, 0.28]];
+  for (const [cx, cy, r, a] of lobes) {
+    const gr = g.createRadialGradient(cx, cy, 1, cx, cy, r);
+    gr.addColorStop(0, `rgba(255,255,255,${a})`);
+    gr.addColorStop(0.55, `rgba(255,255,255,${(a * 0.4).toFixed(3)})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  }
+  return new THREE.CanvasTexture(c);
+}
+
 export const MAX_PARTICLES = 384;
 export const MAX_MARKS = 320;
+export const MAX_SPARKS = 192;
+export const MAX_SPRAY = 320;
+
+const SPARK_SCALE = [0.45, 0.75, 1.0];
+const SPRAY_SCALE = [0.35, 0.7, 1.0];
+const SPRAY_CAP = [96, 200, MAX_SPRAY];
 
 /** deterministic 0..1 hash of two integers */
 export function hash01(a, b) {
@@ -34,13 +59,17 @@ const SURF = {
   gravel: { r: 0.62, g: 0.5, b: 0.34, a: 0.55, rate: 0.5, life: 1.1, up: 2.2, size: 1 },
 };
 
-// world x / z of wheel hub h ([x left, z fwd]) for a pose r with sin / cos of its heading; module-level (emitCar used to build 2 closures per car per frame)
+// world x / z of wheel hub h ([x left, z fwd]) for a pose r with sin / cos of its heading; module-level (no closures per frame)
 const hubX = (r, cs, sn, h) => r.x + cs * h[0] + sn * h[1];
 const hubZ = (r, cs, sn, h) => r.z - sn * h[0] + cs * h[1];
 
 export class CarFx {
-  constructor(maxParticles = MAX_PARTICLES, maxMarks = MAX_MARKS) {
+  constructor(maxParticles = MAX_PARTICLES, maxMarks = MAX_MARKS, maxSparks = MAX_SPARKS, maxSpray = MAX_SPRAY) {
     this.max = maxParticles; this.next = 0; this.counter = 0;
+    this.quality = 2; this.weatherScale = 1;
+    this.sparkScale = SPARK_SCALE[2]; this.sprayScale = SPRAY_SCALE[2]; this.sprayCap = Math.min(maxSpray, SPRAY_CAP[2]);
+
+    // ---- smoke / dust particles ----
     this.px = new Float32Array(maxParticles * 3);
     this.vel = new Float32Array(maxParticles * 3);
     this.life = new Float32Array(maxParticles);
@@ -51,9 +80,11 @@ export class CarFx {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.px, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.15, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true, fog: false, map: puffTexture() }));
+    const puffTex = puffTexture();
+    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size: 1.15, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true, fog: false, map: puffTex }));
     this.points.frustumCulled = false; this.points.renderOrder = 4; this.points.name = 'tyre-fx';
-    // skid marks
+
+    // ---- skid marks ----
     this.maxMarks = maxMarks; this.mnext = 0; this.mCount = 0;
     this.mpos = new Float32Array(maxMarks * 4 * 3);
     const mg = new THREE.BufferGeometry();
@@ -64,12 +95,74 @@ export class CarFx {
     this.marks = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ color: 0x0c0c0e, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide, fog: false }));
     this.marks.frustumCulled = false; this.marks.renderOrder = 1; this.marks.name = 'skid-marks';
     this.markDirty = false;
-  }
-  get group() { return this; }
-  addTo(scene) { scene.add(this.marks); scene.add(this.points); }
-  removeFrom(scene) { scene.remove(this.marks); scene.remove(this.points); }
 
-  /** spawn one particle (ring buffer: oldest is recycled) */
+    // ---- scraping & contact sparks (velocity-stretched HDR additive streaks, 1 draw call, hidden when idle) ----
+    this.maxSparks = maxSparks; this.snext = 0; this._sparkAlive = 0;
+    this.spos = new Float32Array(maxSparks * 3);
+    this.svel = new Float32Array(maxSparks * 3);
+    this.slife = new Float32Array(maxSparks);
+    this.slife0 = new Float32Array(maxSparks);
+    this.sfloor = new Float32Array(maxSparks);
+    this.sverts = new Float32Array(maxSparks * 4 * 3);
+    this.scols = new Float32Array(maxSparks * 4 * 3);
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.BufferAttribute(this.sverts, 3).setUsage(THREE.DynamicDrawUsage));
+    sg.setAttribute('color', new THREE.BufferAttribute(this.scols, 3).setUsage(THREE.DynamicDrawUsage));
+    const sidx = new Uint16Array(maxSparks * 6);
+    for (let i = 0; i < maxSparks; i++) sidx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
+    sg.setIndex(new THREE.BufferAttribute(sidx, 1));
+    this.sparks = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, opacity: 1, blending: THREE.AdditiveBlending,
+      depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    }));
+    this.sparks.frustumCulled = false; this.sparks.renderOrder = 5; this.sparks.name = 'contact-sparks';
+    this.sparks.visible = false; this.sparks.userData.noAO = true;
+
+    // ---- wet road & rain rooster-tail spray (1 draw call, hidden when dry or weatherFx === 'off') ----
+    this.maxSpray = maxSpray; this.wnext = 0; this._sprayAlive = 0;
+    this.wpx = new Float32Array(maxSpray * 3);
+    this.wvel = new Float32Array(maxSpray * 3);
+    this.wlife = new Float32Array(maxSpray);
+    this.wlife0 = new Float32Array(maxSpray);
+    this.wa0 = new Float32Array(maxSpray);
+    this.wcol = new Float32Array(maxSpray * 4);
+    for (let i = 0; i < maxSpray; i++) this.wpx[i * 3 + 1] = -1000;
+    const wg = new THREE.BufferGeometry();
+    wg.setAttribute('position', new THREE.BufferAttribute(this.wpx, 3).setUsage(THREE.DynamicDrawUsage));
+    wg.setAttribute('color', new THREE.BufferAttribute(this.wcol, 4).setUsage(THREE.DynamicDrawUsage));
+    const sprayTex = sprayTexture();
+    this.spray = new THREE.Points(wg, new THREE.PointsMaterial({
+      size: 2.35, vertexColors: true, transparent: true, opacity: 0.78, depthWrite: false,
+      sizeAttenuation: true, fog: true, map: sprayTex,
+    }));
+    this.spray.frustumCulled = false; this.spray.renderOrder = 3; this.spray.name = 'wet-spray';
+    this.spray.visible = false; this.spray.userData.noAO = true;
+  }
+
+  get group() { return this; }
+  addTo(scene) { scene.add(this.marks); scene.add(this.spray); scene.add(this.points); scene.add(this.sparks); }
+  removeFrom(scene) { scene.remove(this.marks); scene.remove(this.spray); scene.remove(this.points); scene.remove(this.sparks); }
+
+  /** Scale spark and wet-spray budgets live with the graphics preset (0 = Low .. 2 = High) and weatherFx scale (0..1). */
+  setQuality(level = 2, weatherScale = this.weatherScale) {
+    const q = Math.max(0, Math.min(2, Math.round(level)));
+    this.quality = q;
+    this.weatherScale = Math.max(0, Math.min(1, Number.isFinite(weatherScale) ? weatherScale : 1));
+    this.sparkScale = SPARK_SCALE[q];
+    this.sprayScale = SPRAY_SCALE[q];
+    this.sprayCap = Math.min(this.maxSpray, SPRAY_CAP[q]);
+    this.spray.material.size = q === 0 ? 1.95 : q === 1 ? 2.15 : 2.35;
+    if (this.weatherScale <= 0) {
+      this.wlife.fill(0);
+      for (let i = 0; i < this.maxSpray; i++) { this.wpx[i * 3 + 1] = -1000; this.wcol[i * 4 + 3] = 0; }
+      this._sprayAlive = 0;
+      this.spray.visible = false;
+      this.spray.geometry.attributes.position.needsUpdate = true;
+      this.spray.geometry.attributes.color.needsUpdate = true;
+    }
+  }
+
+  /** spawn one smoke/dust particle (ring buffer: oldest is recycled) */
   emit(x, y, z, vx, vy, vz, life, r, g, b, a) {
     const i = this.next; this.next = (this.next + 1) % this.max;
     const o = i * 3;
@@ -79,16 +172,67 @@ export class CarFx {
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = a;
     return i;
   }
-  /** advance all particles by dt (s) */
+
+  /** spawn one ballistic spark streak (HDR orange-white, bounces off floorY) */
+  emitSpark(x, y, z, vx, vy, vz, life, floorY = 0) {
+    const i = this.snext; this.snext = (this.snext + 1) % this.maxSparks;
+    const o = i * 3;
+    this.spos[o] = x; this.spos[o + 1] = y; this.spos[o + 2] = z;
+    this.svel[o] = vx; this.svel[o + 1] = vy; this.svel[o + 2] = vz;
+    this.slife[i] = life; this.slife0[i] = life; this.sfloor[i] = floorY;
+    return i;
+  }
+
+  /** spawn one wet-road spray mist particle (bounded by preset sprayCap) */
+  emitSpray(x, y, z, vx, vy, vz, life, r, g, b, a) {
+    const cap = Math.max(1, this.sprayCap);
+    const i = this.wnext % cap; this.wnext = (i + 1) % cap;
+    const o = i * 3;
+    this.wpx[o] = x; this.wpx[o + 1] = y; this.wpx[o + 2] = z;
+    this.wvel[o] = vx; this.wvel[o + 1] = vy; this.wvel[o + 2] = vz;
+    this.wlife[i] = life; this.wlife0[i] = life; this.wa0[i] = a;
+    this.wcol[i * 4] = r; this.wcol[i * 4 + 1] = g; this.wcol[i * 4 + 2] = b; this.wcol[i * 4 + 3] = a;
+    return i;
+  }
+
+  /** Burst of sparks on a wall impact or car-to-car collision (deterministic, preset-scaled). */
+  emitImpact(c, r, power = 0.6, kind = 'wall') {
+    if (!c || !r) return;
+    const pwr = Math.max(0.15, Math.min(1.5, power || 0.5));
+    const count = Math.max(4, Math.round((10 + pwr * 20) * this.sparkScale));
+    const sn = Math.sin(r.theta), cs = Math.cos(r.theta), v = Math.abs(c.v || 0);
+    const wallSide = r.d >= 0 ? 1 : -1;
+    for (let k = 0; k < count; k++) {
+      this.counter++;
+      const h1 = hash01(this.counter, (c.id || 0) + 19);
+      const h2 = hash01(this.counter + 11, (c.id || 0) + 37);
+      const h3 = hash01(this.counter + 29, (c.id || 0) + 53);
+      const side = kind === 'car' ? (h1 < 0.5 ? -1 : 1) : wallSide;
+      const lx = side * (0.95 + h2 * 0.25);
+      const lz = kind === 'car' ? (h3 - 0.4) * 3.0 : (h3 - 0.2) * 2.4;
+      const wx = r.x + cs * lx + sn * lz;
+      const wz = r.z - sn * lx + cs * lz;
+      const wy = r.y + 0.22 + h2 * 0.45;
+      const outSpd = (3.5 + pwr * 7.5) * (0.45 + h1 * 0.9);
+      const fwdSpd = (v * 0.28 + 3) * (h3 - 0.85);
+      const vx = -cs * side * outSpd + sn * fwdSpd + (h2 - 0.5) * 4.5;
+      const vz = sn * side * outSpd + cs * fwdSpd + (h1 - 0.5) * 4.5;
+      const vy = 2.0 + pwr * 4.8 * (0.4 + h2 * 0.85);
+      this.emitSpark(wx, wy, wz, vx, vy, vz, 0.22 + 0.28 * h3, r.y + 0.06);
+    }
+  }
+
+  /** advance all particles, sparks and wet spray by dt (s) */
   update(dt) {
-    const n = this.max, drag = Math.exp(-2.2 * dt); // same for every particle: computed once per update
+    // 1. smoke & dust
+    const n = this.max, drag = Math.exp(-2.2 * dt);
     for (let i = 0; i < n; i++) {
       const L = this.life[i];
       if (L <= 0) continue;
       const o = i * 3, nl = L - dt;
       if (nl <= 0) { this.life[i] = 0; this.px[o + 1] = -1000; this.col[i * 4 + 3] = 0; continue; }
       this.life[i] = nl;
-      this.vel[o] *= drag; this.vel[o + 2] *= drag; this.vel[o + 1] = this.vel[o + 1] * drag + 0.7 * dt; // smoke rises slowly
+      this.vel[o] *= drag; this.vel[o + 2] *= drag; this.vel[o + 1] = this.vel[o + 1] * drag + 0.7 * dt;
       this.px[o] += this.vel[o] * dt; this.px[o + 1] += this.vel[o + 1] * dt; this.px[o + 2] += this.vel[o + 2] * dt;
       const t = nl / this.life0[i];
       this.col[i * 4 + 3] = this.a0[i] * t * Math.min(1, (1 - t) * 8 + 0.2);
@@ -96,9 +240,100 @@ export class CarFx {
     const g = this.points.geometry;
     g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true;
     if (this.markDirty) { this.marks.geometry.attributes.position.needsUpdate = true; this.markDirty = false; }
+
+    // 2. ballistic velocity-stretched sparks
+    const sn = this.maxSparks, sdrag = Math.exp(-1.7 * dt);
+    const sv = this.sverts, sc = this.scols;
+    let aliveS = 0;
+    for (let i = 0; i < sn; i++) {
+      const L = this.slife[i];
+      const vo = i * 12;
+      if (L <= 0) {
+        if (sv[vo + 1] > -900) {
+          for (let k = 0; k < 12; k += 3) { sv[vo + k] = 0; sv[vo + k + 1] = -1000; sv[vo + k + 2] = 0; sc[vo + k] = sc[vo + k + 1] = sc[vo + k + 2] = 0; }
+        }
+        continue;
+      }
+      const o = i * 3, nl = L - dt;
+      if (nl <= 0) {
+        this.slife[i] = 0;
+        for (let k = 0; k < 12; k += 3) { sv[vo + k] = 0; sv[vo + k + 1] = -1000; sv[vo + k + 2] = 0; sc[vo + k] = sc[vo + k + 1] = sc[vo + k + 2] = 0; }
+        continue;
+      }
+      this.slife[i] = nl; aliveS++;
+      let vx = this.svel[o] * sdrag, vy = this.svel[o + 1] * sdrag - 18.5 * dt, vz = this.svel[o + 2] * sdrag;
+      let px = this.spos[o] + vx * dt, py = this.spos[o + 1] + vy * dt, pz = this.spos[o + 2] + vz * dt;
+      const fl = this.sfloor[i];
+      if (py < fl) { py = fl; vy = Math.abs(vy) * 0.42; vx *= 0.78; vz *= 0.78; }
+      this.spos[o] = px; this.spos[o + 1] = py; this.spos[o + 2] = pz;
+      this.svel[o] = vx; this.svel[o + 1] = vy; this.svel[o + 2] = vz;
+
+      const spd = Math.hypot(vx, vy, vz);
+      const inv = spd > 1e-4 ? 1 / spd : 0;
+      const dx = vx * inv, dy = vy * inv, dz = vz * inv;
+      const len = Math.max(0.28, Math.min(1.55, spd * 0.052));
+      const tx = px - dx * len, ty = py - dy * len, tz = pz - dz * len;
+      // ribbon normal tilted slightly up so streaks stay crisp from both chase and overhead views
+      let rx = -dz, rz = dx, rl = Math.hypot(rx, rz);
+      if (rl < 1e-3) { rx = 1; rz = 0; rl = 1; }
+      rx /= rl; rz /= rl;
+      const ry = 0.24;
+      const hw = 0.030, tw = 0.008;
+      sv[vo] = px + rx * hw; sv[vo + 1] = py + ry * hw; sv[vo + 2] = pz + rz * hw;
+      sv[vo + 3] = px - rx * hw; sv[vo + 4] = py - ry * hw; sv[vo + 5] = pz - rz * hw;
+      sv[vo + 6] = tx - rx * tw; sv[vo + 7] = ty - ry * tw; sv[vo + 8] = tz - rz * tw;
+      sv[vo + 9] = tx + rx * tw; sv[vo + 10] = ty + ry * tw; sv[vo + 11] = tz + rz * tw;
+
+      const t = nl / this.slife0[i];
+      const hot = Math.min(1, t * 1.35);
+      // HDR head (white-gold > 1.0 triggers bloom on Med/High) cooling to orange-red tail
+      const hr = 3.2 * hot, hg = (1.1 + 1.45 * hot) * hot, hb = (0.18 + 1.05 * hot * hot) * hot;
+      const tr = 1.9 * hot * hot, tg = 0.52 * hot * hot, tb = 0.06 * hot;
+      sc[vo] = hr; sc[vo + 1] = hg; sc[vo + 2] = hb;
+      sc[vo + 3] = hr; sc[vo + 4] = hg; sc[vo + 5] = hb;
+      sc[vo + 6] = tr; sc[vo + 7] = tg; sc[vo + 8] = tb;
+      sc[vo + 9] = tr; sc[vo + 10] = tg; sc[vo + 11] = tb;
+    }
+    const wasS = this._sparkAlive > 0;
+    this._sparkAlive = aliveS;
+    this.sparks.visible = aliveS > 0;
+    if (aliveS > 0 || wasS) {
+      const sg = this.sparks.geometry;
+      sg.attributes.position.needsUpdate = true;
+      sg.attributes.color.needsUpdate = true;
+    }
+
+    // 3. wet-road & rain rooster-tail spray
+    const wn = this.maxSpray, wdrag = Math.exp(-2.8 * dt);
+    let aliveW = 0;
+    for (let i = 0; i < wn; i++) {
+      const L = this.wlife[i];
+      if (L <= 0) continue;
+      const o = i * 3, nl = L - dt;
+      if (nl <= 0) { this.wlife[i] = 0; this.wpx[o + 1] = -1000; this.wcol[i * 4 + 3] = 0; continue; }
+      this.wlife[i] = nl; aliveW++;
+      this.wvel[o] *= wdrag; this.wvel[o + 2] *= wdrag;
+      this.wvel[o + 1] = this.wvel[o + 1] * wdrag + 0.35 * dt;
+      this.wpx[o] += this.wvel[o] * dt; this.wpx[o + 1] += this.wvel[o + 1] * dt; this.wpx[o + 2] += this.wvel[o + 2] * dt;
+      const t = nl / this.wlife0[i];
+      this.wcol[i * 4 + 3] = this.wa0[i] * t * Math.min(1, (1 - t) * 7 + 0.25);
+    }
+    const wasW = this._sprayAlive > 0;
+    this._sprayAlive = aliveW;
+    this.spray.visible = aliveW > 0;
+    if (aliveW > 0 || wasW) {
+      const wg = this.spray.geometry;
+      wg.attributes.position.needsUpdate = true;
+      wg.attributes.color.needsUpdate = true;
+    }
   }
-  /** number of live particles (tests) */
+
+  /** number of live smoke/dust particles (tests) */
   alive() { let k = 0; for (let i = 0; i < this.max; i++) if (this.life[i] > 0) k++; return k; }
+  /** number of live contact/scrape sparks (tests) */
+  aliveSparks() { let k = 0; for (let i = 0; i < this.maxSparks; i++) if (this.slife[i] > 0) k++; return k; }
+  /** number of live wet-road spray particles (tests) */
+  aliveSpray() { let k = 0; for (let i = 0; i < this.maxSpray; i++) if (this.wlife[i] > 0) k++; return k; }
 
   /** append one skid quad between two wheel-centre points (a -> b) with half width w, at height y */
   mark(ax, az, bx, bz, y, w) {
@@ -110,16 +345,33 @@ export class CarFx {
     p[o + 6] = bx - nx; p[o + 7] = y; p[o + 8] = bz - nz; p[o + 9] = bx + nx; p[o + 10] = y; p[o + 11] = bz + nz;
     this.mnext = (this.mnext + 1) % this.maxMarks; this.mCount = Math.min(this.maxMarks, this.mCount + 1); this.markDirty = true;
   }
+
   clear() {
     this.life.fill(0); this.px.fill(0); for (let i = 0; i < this.max; i++) this.px[i * 3 + 1] = -1000; this.col.fill(0);
     this.mpos.fill(0); this.mnext = 0; this.mCount = 0; this.markDirty = true;
+    this.slife.fill(0); this.sverts.fill(0); this.scols.fill(0);
+    for (let i = 0; i < this.maxSparks * 4; i++) this.sverts[i * 3 + 1] = -1000;
+    this._sparkAlive = 0; this.sparks.visible = false;
+    this.sparks.geometry.attributes.position.needsUpdate = true; this.sparks.geometry.attributes.color.needsUpdate = true;
+    this.wlife.fill(0); this.wpx.fill(0); for (let i = 0; i < this.maxSpray; i++) this.wpx[i * 3 + 1] = -1000; this.wcol.fill(0);
+    this._sprayAlive = 0; this.spray.visible = false;
+    this.spray.geometry.attributes.position.needsUpdate = true; this.spray.geometry.attributes.color.needsUpdate = true;
+  }
+
+  dispose() {
+    for (const o of [this.points, this.marks, this.sparks, this.spray]) {
+      o.geometry.dispose();
+      o.material.map?.dispose?.();
+      o.material.dispose();
+    }
   }
 
   /**
-   * Emit this frame's effects for one car. c = game car (v, surface, lockup, wheelSlip, wheelspin, flat, id), r = interpolated render pose
-   * ({x,y,z,theta}), dt = render frame time. Per-car fractional emit counters live on `m.anim` (deterministic).
+   * Emit this frame's effects for one car. c = game car (v, surface, lockup, wheelSlip, scrape, cHit, boosting, id),
+   * r = interpolated render pose ({x,y,z,theta,d}), dt = render frame time, opts = optional { wetness, rain, night }.
+   * Per-car fractional emit counters live on `m.anim` (deterministic).
    */
-  emitCar(c, m, r, dt, cls = 'gp') {
+  emitCar(c, m, r, dt, cls = 'gp', opts = null) {
     if (dt <= 0 || m.ghost) return;
     const a = m.anim, hub = WHEEL_POS[cls === 'speedway' ? 'speedway' : 'gp'];
     const st = SURF[c.surface], v = Math.abs(c.v);
@@ -153,5 +405,66 @@ export class CarFx {
         } else { (a.lastMark || (a.lastMark = [undefined, undefined, undefined, undefined]))[w * 2] = x; a.lastMark[w * 2 + 1] = z; }
       }
     } else if (a.lastMark) a.lastMark[0] = a.lastMark[2] = undefined;
+
+    // ---- wall-scrape & car-contact sparks ----
+    const scraping = (c.scrape || 0) > 0 && v > 8;
+    const rubbing = (c.cHit || 0) > 0.28 && v > 10;
+    if (scraping || rubbing) {
+      const rate = (scraping ? 26 + Math.min(55, v * 0.85) : 20 + Math.min(38, v * 0.6)) * this.sparkScale;
+      a.fxSpark = (a.fxSpark || 0) + dt * rate;
+      const wallSide = (r.d ?? c.d ?? 1) >= 0 ? 1 : -1;
+      while (a.fxSpark >= 1) {
+        a.fxSpark -= 1; this.counter++;
+        const h1 = hash01(this.counter, c.id + 41), h2 = hash01(this.counter + 7, c.id + 41), h3 = hash01(this.counter + 19, c.id + 41);
+        const side = scraping ? wallSide : (h1 < 0.5 ? -1 : 1);
+        const lx = side * (0.98 + h2 * 0.22), lz = (h3 - 0.35) * 2.8;
+        const wx = r.x + cs * lx + sn * lz, wz = r.z - sn * lx + cs * lz, wy = r.y + 0.2 + h2 * 0.35;
+        const out = 2.0 + h1 * 4.5, back = -(v * (0.28 + 0.22 * h3) + 3.5);
+        this.emitSpark(wx, wy, wz, -cs * side * out + sn * back + (h2 - 0.5) * 2.4, 1.3 + h2 * 3.1, sn * side * out + cs * back + (h1 - 0.5) * 2.4, 0.18 + 0.24 * h3, r.y + 0.06);
+      }
+    } else if (this.quality >= 1 && v > 62 && (c.surface === 'kerb' || (c.boosting && v > 74))) {
+      // High-speed titanium skid-block floor sparks over kerbs or at full boost (Med/High only)
+      const rate = (c.surface === 'kerb' ? 14 : 7) * this.sparkScale;
+      a.fxFloorSpark = (a.fxFloorSpark || 0) + dt * rate;
+      while (a.fxFloorSpark >= 1) {
+        a.fxFloorSpark -= 1; this.counter++;
+        const h1 = hash01(this.counter, c.id + 71), h2 = hash01(this.counter + 13, c.id + 71);
+        const lx = (h1 - 0.5) * 0.55, lz = -1.95 - h2 * 0.35;
+        const wx = r.x + cs * lx + sn * lz, wz = r.z - sn * lx + cs * lz, wy = r.y + 0.09;
+        const back = -(v * (0.24 + 0.18 * h2) + 4.0);
+        this.emitSpark(wx, wy, wz, sn * back + cs * (h1 - 0.5) * 2.2, 0.65 + h2 * 1.45, cs * back - sn * (h1 - 0.5) * 2.2, 0.16 + 0.16 * h1, r.y + 0.05);
+      }
+    }
+
+    // ---- wet road & rain rooster-tail spray behind rear tyres + diffuser wake ----
+    const wetness = opts?.wetness || 0, rain = opts?.rain || 0;
+    if (wetness > 0.06 && v > 10 && this.weatherScale > 0 && !st) {
+      const wInt = Math.min(1, (wetness - 0.05) / 0.85) * (1 + rain * 0.45);
+      const spFrac = Math.min(1, (v - 10) / 65);
+      const rate = (10 + 46 * spFrac) * wInt * this.sprayScale * this.weatherScale;
+      a.fxSpray = (a.fxSpray || 0) + dt * rate;
+      const night = !!opts?.night;
+      const cr = night ? 0.38 : 0.82, cg = night ? 0.43 : 0.86, cb = night ? 0.52 : 0.91;
+      const baseA = Math.min(0.62, (0.24 + 0.30 * spFrac) * Math.min(1, wInt));
+      while (a.fxSpray >= 1) {
+        a.fxSpray -= 1; this.counter++;
+        const h1 = hash01(this.counter, c.id + 97), h2 = hash01(this.counter + 11, c.id + 97), h3 = hash01(this.counter + 23, c.id + 97);
+        const slot = this.counter % 3; // left rear, right rear, central diffuser rooster-tail
+        let wx, wz;
+        if (slot < 2) {
+          const h = hub[2 + slot];
+          wx = hubX(r, cs, sn, h) - sn * (0.55 + h3 * 0.35) + cs * (h1 - 0.5) * 0.38;
+          wz = hubZ(r, cs, sn, h) - cs * (0.55 + h3 * 0.35) - sn * (h1 - 0.5) * 0.38;
+        } else {
+          wx = r.x - sn * (2.35 + h3 * 0.4) + cs * (h1 - 0.5) * 0.7;
+          wz = r.z - cs * (2.35 + h3 * 0.4) - sn * (h1 - 0.5) * 0.7;
+        }
+        const wy = r.y + (slot === 2 ? 0.42 : 0.28) + h2 * 0.38;
+        const back = -(v * (0.14 + 0.08 * h1) + 1.5);
+        const lat = (slot === 0 ? 1 : slot === 1 ? -1 : (h1 - 0.5) * 2) * (0.7 + spFrac * 1.45) * (0.5 + h3 * 0.7);
+        const up = (slot === 2 ? 1.5 : 1.0) + spFrac * 2.5 + h2 * 1.25;
+        this.emitSpray(wx, wy, wz, sn * back + cs * lat, up, cs * back - sn * lat, 0.34 + 0.34 * h3, cr, cg, cb, baseA * (0.75 + 0.35 * h2));
+      }
+    }
   }
 }

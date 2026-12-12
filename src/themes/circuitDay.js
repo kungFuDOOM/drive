@@ -212,6 +212,101 @@ export function createCircuitDay(styleOverrides) {
   // in a warm green, only when the camera looks toward the sun (backlit crowns get a glowing rim, front-lit ones are unchanged).
   // uLeafTrans = sun colour x intensity x strength / pi (same units as three's Lambert direct term), updated by setWeather.
   const uLeafSun = { value: new THREE.Vector3(0, 1, 0) }, uLeafTrans = { value: new THREE.Color(0) };
+  // Shared GPU wind & crowd animation uniforms (0 extra draw calls, 0 CPU loops; disabled on Low preset)
+  const uWindTime = { value: 0 }, uWindAmt = { value: 1 };
+  const uCrowdTime = { value: 0 }, uCrowdAmp = { value: 1 }, uCrowdFocus = { value: new THREE.Vector3(0, -1000, 0) };
+  const syncWindAmt = () => {
+    const base = quality === 0 ? 0 : quality === 1 ? 0.62 : 1.0;
+    uWindAmt.value = base * (1 + visRain * 0.85);
+    uCrowdAmp.value = quality === 0 ? 0 : quality === 1 ? 0.72 : 1.0;
+  };
+  /** Chain gentle GPU wind sway onto a foliage / grass material (0 on Low, stronger gusts in rain). */
+  const windSway = (mat, { amp = 0.14, h0 = 1.2, h1 = 7.0, freq = 1.55, tag = 'w' } = {}) => {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = (sh, r) => {
+      prev?.call(mat, sh, r);
+      sh.uniforms.uWindTime = uWindTime; sh.uniforms.uWindAmt = uWindAmt;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindTime, uWindAmt;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        if (uWindAmt > 0.001) {
+          #ifdef USE_INSTANCING
+            vec3 wBase = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          #else
+            vec3 wBase = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          #endif
+          float bend = smoothstep(${h0.toFixed(3)}, ${h1.toFixed(3)}, position.y);
+          float ph = uWindTime * ${freq.toFixed(3)} + wBase.x * 0.17 + wBase.z * 0.13 + position.x * 0.45 + position.z * 0.35;
+          float gust = 0.72 + 0.28 * sin(uWindTime * 0.55 + (wBase.x - wBase.z) * 0.045);
+          float sway = (sin(ph) + 0.38 * sin(ph * 2.13 + 1.1)) * ${amp.toFixed(4)} * bend * uWindAmt * gust;
+          transformed.x += sway;
+          transformed.z += sway * 0.62 + cos(ph * 1.37) * ${(amp * 0.28).toFixed(4)} * bend * uWindAmt;
+          transformed.y -= abs(sway) * 0.12;
+        }`);
+    };
+    mat.customProgramCacheKey = () => (key ? key.call(mat) : '') + `wind_${tag}_${amp}_${h0}_${h1}_${freq}`;
+    mat.userData.uWindAmt = uWindAmt;
+    return mat;
+  };
+  /** Chain lightweight GPU cheer/sway animation onto instanced spectators (arms raise as cars pass nearby; 0 on Low). */
+  const crowdAnim = (mat, hasArms = false) => {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = (sh, r) => {
+      prev?.call(mat, sh, r);
+      sh.uniforms.uCrowdTime = uCrowdTime; sh.uniforms.uCrowdAmp = uCrowdAmp; sh.uniforms.uCrowdFocus = uCrowdFocus;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uCrowdTime, uCrowdAmp; uniform vec3 uCrowdFocus;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        if (uCrowdAmp > 0.001) {
+          #ifdef USE_INSTANCING
+            vec3 cPos = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          #else
+            vec3 cPos = vec3(0.0);
+          #endif
+          float ch = fract(sin(dot(cPos.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          float near = 1.0 - smoothstep(18.0, 78.0, length(cPos.xz - uCrowdFocus.xz));
+          float rate = 3.2 + ch * 2.6 + near * 2.8;
+          float ph = uCrowdTime * rate + ch * 25.13;
+          float hop = max(0.0, sin(ph)) * (0.04 + 0.14 * near) * uCrowdAmp;
+          float sway = sin(uCrowdTime * (1.5 + ch * 1.1) + ch * 17.3) * 0.032 * uCrowdAmp;
+          transformed.y += hop;
+          transformed.x += sway * smoothstep(0.15, 1.1, position.y);
+          ${hasArms ? `
+          float upper = smoothstep(0.52, 0.90, position.y);
+          float cheer = (0.30 + 0.70 * near) * (0.5 + 0.5 * sin(ph * 1.15 + sign(position.x) * 0.5));
+          transformed.y += upper * cheer * 0.16 * uCrowdAmp;
+          transformed.x += sign(position.x) * upper * cheer * 0.08 * uCrowdAmp;` : ''}
+        }`);
+    };
+    mat.customProgramCacheKey = () => (key ? key.call(mat) : '') + (hasArms ? 'crowdBody' : 'crowdHead');
+    return mat;
+  };
+  /** Cloth wave ripple along subdivided flag strips (runs in vertex shader, 0 extra draw calls). */
+  const flagWave = (mat) => {
+    const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    mat.onBeforeCompile = (sh, r) => {
+      prev?.call(mat, sh, r);
+      sh.uniforms.uWindTime = uWindTime; sh.uniforms.uWindAmt = uWindAmt;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindTime, uWindAmt;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          #ifdef USE_INSTANCING
+            vec3 fPos = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          #else
+            vec3 fPos = vec3(0.0);
+          #endif
+          float fx = clamp(position.x / 2.2, 0.0, 1.0);
+          float w = max(0.35, uWindAmt);
+          float ph = uWindTime * (5.2 + 2.4 * w) - fx * 5.0 + (fPos.x + fPos.z) * 0.14;
+          float amp = (0.14 + 0.14 * w) * fx * fx;
+          transformed.z += sin(ph) * amp;
+          transformed.y += cos(ph * 0.85 + 0.6) * amp * 0.24;
+        }`);
+    };
+    mat.customProgramCacheKey = () => (key ? key.call(mat) : '') + 'flagWave';
+    return mat;
+  };
   const leafTranslucency = (mat) => {
     const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey;
     mat.onBeforeCompile = (sh, r) => {
@@ -349,10 +444,13 @@ export function createCircuitDay(styleOverrides) {
     mats.tire = keep(std({ roughness: 0.92 })); // matte rubber (the instance colours are the painted white / red bands)
     mats.ao = keep(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide, forceSinglePass: true })); // single pass: three's two-sided transparent path sets needsUpdate twice per object per frame (full program lookup); black flat decals look identical
     mats.aoInst = keep(mats.ao.clone()); // InstancedMesh variant: sharing one material between instanced and plain meshes re-resolves the program on every switch
-    mats.foliage = keep(worldDetail(std({ vertexColors: true, roughness: 0.82 }), { fine: 0.22, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.1, coarseScale: 37, vertical: true }));
+    mats.foliage = keep(windSway(worldDetail(std({ vertexColors: true, roughness: 0.82 }), { fine: 0.22, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.1, coarseScale: 37, vertical: true }), { amp: 0.10, h0: 1.2, h1: 6.8, freq: 1.55, tag: 'core' }));
     mats.trunk = keep(worldDetail(std({ color: 0x6a4426, vertexColors: true }), { fine: 0.25, fineScale: 0.9, mid: 0.15, midScale: 3, coarse: 0, vertical: true }));
-    mats.leaf = keep(leafTranslucency(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.38, roughness: 0.8 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true }), LEAF_BUMP)));
-    if (S.trees === 'alpine') mats.leafSnow = keep(cardSided(std({ color: 0xf2f6fb, map: leafAtlas(), alphaTest: 0.38, roughness: 0.85 }), 0.4));
+    mats.leaf = keep(windSway(leafTranslucency(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.38, roughness: 0.8 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true }), LEAF_BUMP)), { amp: 0.16, h0: 1.4, h1: 7.5, freq: 1.55, tag: 'leaf' }));
+    if (S.trees === 'alpine') mats.leafSnow = keep(windSway(cardSided(std({ color: 0xf2f6fb, map: leafAtlas(), alphaTest: 0.38, roughness: 0.85 }), 0.4), { amp: 0.11, h0: 1.4, h1: 7.5, freq: 1.35, tag: 'snow' }));
+    group.userData.wind = { time: uWindTime, amt: uWindAmt };
+    group.userData.crowdAnim = { time: uCrowdTime, amp: uCrowdAmp, focus: uCrowdFocus };
+    syncWindAmt();
     const aoB = new Builder();
     /** dark footprint decal (oriented rectangle) for an ambient-occlusion feel under big objects */
     const aoRect = (cx, cy, cz, w, l, yaw, pad = 1.6) => {
@@ -1377,27 +1475,30 @@ export function createCircuitDay(styleOverrides) {
       }
     }
     // billboard frame was built as a box along the track; draw faces perpendicular to it (rotated box above) - nothing else needed
-    // ---- crowd: two instanced meshes (shirts + heads) ----
+    // ---- crowd: two instanced meshes (shirts + heads), GPU-animated on Med/High (0 extra draws, 0 extra tris) ----
     {
-      const body = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(0.62, 0.95, 0.5).translate(0, 0.47, 0)), keep(std()), spectators.length);
-      const head = new THREE.InstancedMesh(keep(new THREE.BoxGeometry(0.4, 0.4, 0.4).translate(0, 1.15, 0)), keep(std()), spectators.length);
+      const bodyGeo = keep(new THREE.BoxGeometry(0.60, 0.94, 0.46).translate(0, 0.47, 0));
+      const headGeo = keep(new THREE.BoxGeometry(0.38, 0.38, 0.38).translate(0, 1.14, 0));
+      const body = new THREE.InstancedMesh(bodyGeo, keep(crowdAnim(std({ roughness: 0.88 }), true)), spectators.length);
+      const head = new THREE.InstancedMesh(headGeo, keep(crowdAnim(std({ roughness: 0.85 }), false)), spectators.length);
       const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(1, 1, 1), p3 = new THREE.Vector3(), ax = new THREE.Vector3(0, 1, 0), tc = new THREE.Color();
       spectators.forEach(([x, y, z, yaw, shirt, sk], i) => {
-        m4.compose(p3.set(x, y, z), q4.setFromAxisAngle(ax, yaw), s3);
+        const scH = 0.92 + ((i * 37) % 17) * 0.01;
+        m4.compose(p3.set(x, y, z), q4.setFromAxisAngle(ax, yaw), s3.set(1, scH, 1));
         body.setMatrixAt(i, m4); head.setMatrixAt(i, m4);
         body.setColorAt(i, tc.setHex(shirt)); head.setColorAt(i, tc.setHex(sk));
       });
       for (const m of [body, head]) { m.name = 'crowd'; m.computeBoundingSphere(); m.frustumCulled = true; m.castShadow = true; m.receiveShadow = true; group.add(m); (group.userData.lowNoCast ||= []).push(m); }
     }
 
-    // ---- flags on poles (instanced, gently waving) ----
+    // ---- flags on poles (instanced, 6-segment 12-tri cloth plane rippling in the breeze) ----
     {
       // along both sides of the main straight too
       for (let s = -90; s < 150; s += 30) { const p = T.at(s, -(T.halfAt(s) + T.runR[Math.floor(((s % L) + L) % L / T.ds) % N] + 3.6)); if (tryPlace('flag', p.x, p.z, null, 1.2)) flagSpots.push([p.x, gy(p.x, p.z), p.z, T.thetaAt(s), R()]); }
-      const poleGeo = keep(new THREE.BoxGeometry(0.4, 9, 0.4).translate(0, 4.5, 0));
-      const flagGeo = keep(new THREE.BoxGeometry(2.2, 1.3, 0.25).translate(1.1, 0, 0));
-      const poles = new THREE.InstancedMesh(poleGeo, keep(std({ color: 0xd8dbe2 })), flagSpots.length);
-      flags = new THREE.InstancedMesh(flagGeo, keep(std({ side: THREE.DoubleSide })), flagSpots.length);
+      const poleGeo = keep(new THREE.BoxGeometry(0.32, 9, 0.32).translate(0, 4.5, 0));
+      const flagGeo = keep(new THREE.PlaneGeometry(2.2, 1.28, 6, 1).translate(1.1, 0, 0));
+      const poles = new THREE.InstancedMesh(poleGeo, keep(std({ color: 0xd8dbe2, metalness: 0.35, roughness: 0.45 })), flagSpots.length);
+      flags = new THREE.InstancedMesh(flagGeo, keep(flagWave(std({ side: THREE.DoubleSide, roughness: 0.72 }))), flagSpots.length);
       const m4 = new THREE.Matrix4(), tc = new THREE.Color();
       const fc = S.flagColors || [0xe6261f, 0xffd21f, 0x2c6fe0, 0xffffff, 0x35c46a, 0xff7a1a];
       flagData = flagSpots.map(([x, y, z, th, r], i) => {
@@ -1747,7 +1848,7 @@ export function createCircuitDay(styleOverrides) {
     {
       const cnt = { temperate: 2600, autumn: 2400, coastal: 2000, forest: 2600, alpine: 700, desert: 900, street: 0 }[S.trees] ?? 0;
       if (cnt) {
-        mats.grass = keep(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.4, roughness: 0.9 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true })));
+        mats.grass = keep(windSway(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.4, roughness: 0.9 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true })), { amp: 0.11, h0: 0.04, h1: 0.72, freq: 2.35, tag: 'grass' }));
         const tm = new THREE.InstancedMesh(keep(tuft((tr.seed ?? 7) * 5 + 1).cards), mats.grass, cnt);
         const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), p3 = new THREE.Vector3(), s3 = new THREE.Vector3(), ax = new THREE.Vector3(0, 1, 0), tc = new THREE.Color();
         const g1 = C(S.ground.g1), g2 = C(S.ground.g2), pt = S.ground.patch;
@@ -2314,6 +2415,7 @@ export function createCircuitDay(styleOverrides) {
     const gk = S.night ? 0.45 : 1; // night: the lamps and signs keep their colour in the rain
     fx.rain = r; fx.sat = S.fx.sat * (1 - 0.25 * r * gk); fx.tint = [t0[0] * (1 - 0.13 * r * gk), t0[1] * (1 - 0.08 * r * gk), t0[2] * (1 - 0.02 * r * gk)]; // cool and muted, not a blue filter
     if (splash) { splash.visible = r > 0.03 && rainScale > 0; if (!splash.visible) splash.count = 0; }
+    syncWindAmt();
     syncEnv();
   }
 
@@ -2368,6 +2470,7 @@ export function createCircuitDay(styleOverrides) {
     if (splash) splash.userData.cap = quality >= 2 ? splash.userData.max : quality === 1 ? 160 : 70;
     sky.material.uniforms.cOct.value = quality === 0 ? 1 : 3; // Low: one noise octave, no sun-side shading tap
     mats.asphalt?.userData.setRoadBump?.(quality >= 1); // Low: albedo detail only, no micro-bump taps
+    syncWindAmt();
   }
 
   let time = 0;
@@ -2377,7 +2480,11 @@ export function createCircuitDay(styleOverrides) {
   function update(dt, camera, v = null) {
     if (!scene) return;
     time += dt; fx.time = time;
+    uWindTime.value = time;
+    uCrowdTime.value = time;
     const fxp = v || { x: camera.position.x, y: 0, z: camera.position.z, half: 90, dist: 40 };
+    uCrowdFocus.value.set(fxp.x, fxp.y, fxp.z);
+    if (mats.asphalt?.userData?.uTime) { mats.asphalt.userData.uTime.value = time; mats.asphalt.userData.uRain.value = visRain; }
     sky.position.copy(camera.position);
     extras?.update(time);
     sky.material.uniforms.cTime.value = time;
@@ -2443,10 +2550,11 @@ export function createCircuitDay(styleOverrides) {
       sun.position.copy(sun.target.position).addScaledVector(d, 300);
       sun.target.updateMatrixWorld();
     }
-    // flags
+    // flags: gentle wind-yaw on top of the GPU cloth ripple
+    const gustRate = 1.9 + visRain * 1.3, gustSwing = 0.26 + visRain * 0.22;
     for (let i = 0; i < flagData.length; i++) {
       const f = flagData[i];
-      _gm.compose(_v.set(f.x, f.y, f.z), _q.setFromEuler(_e.set(Math.sin(time * 2.6 + f.ph) * 0.12, f.yaw + Math.sin(time * 2.1 + f.ph) * 0.35, 0)), _gs);
+      _gm.compose(_v.set(f.x, f.y, f.z), _q.setFromEuler(_e.set(Math.sin(time * 2.4 + f.ph) * 0.08, f.yaw + Math.sin(time * gustRate + f.ph) * gustSwing, 0)), _gs);
       flags.setMatrixAt(i, _gm);
     }
     flags.instanceMatrix.needsUpdate = true;
@@ -2571,5 +2679,7 @@ export function createCircuitDay(styleOverrides) {
     sea = stars = floods = ferris = gondolas = flags = splash = rainBits = headCones = carLights = tailLights = null; rainData = []; visRain = 0; carMeshes = []; group.userData = {};
   }
 
-  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, setRainScale, setDrawScale, applyMood, fx, get quality() { return quality; } };
+  const getSunInfo = () => sun ? { dir: sun.userData.dir, color: sun.color, night: !!S.night, sunGlow: S.sky.sunGlow ?? 0 } : null;
+
+  return { name: S.name, style: S, group, placements, groundAt: gy, build, dispose, setWeather, update, setStartLights, setCars, setPit, setQuality, setShadowLite, setRainScale, setDrawScale, applyMood, getSunInfo, fx, get quality() { return quality; } };
 }

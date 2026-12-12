@@ -17,48 +17,127 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { GFX_PRESETS } from './gfx.js';
 
 /**
- * Display-space grade + weather / speed overlay (runs after tone mapping, so nothing here can bloom or clip in HDR):
- * saturation, gentle S-curve contrast, per-theme tint, soft vignette, thin rain streaks and edge-only speed lines.
+ * Display-space grade + weather / speed / motion-blur overlay (runs after tone mapping, so nothing here can bloom or clip in HDR):
+ * - Cheap quality-scaled radial speed motion blur + subtle edge chromatic dispersion at top speed / boost (0 taps on Low)
+ * - Subtle anamorphic sun glare when driving toward a low clear sun (0 cost on Low / overcast / night)
+ * - Filmic split-tone grade (warm sunlit highlights, crisp cool shadows), gentle S-curve contrast, per-theme tint, soft vignette
+ * - Multi-layer diagonal rain streaks + subtle wet-lens edge glints, and tapered edge speed lines.
  */
-const GradeShader = {
+export const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, res: { value: new THREE.Vector2(1280, 720) }, rain: { value: 0 }, time: { value: 0 }, sat: { value: 1 },
     contrast: { value: 1 }, vignette: { value: 0.18 }, tint: { value: new THREE.Vector3(1, 1, 1) }, speed: { value: 0 },
+    blurQuality: { value: 2 }, // 0 = off (Low), 1 = 3 taps (Med), 2 = 5 taps (High)
+    boost: { value: 0 }, // 0..1 extra boost / tow punch
+    sunPos: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 }, sunCol: { value: new THREE.Vector3(1.0, 0.85, 0.65) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float rain, time, sat, speed, contrast, vignette; uniform vec3 tint; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float rain, time, sat, speed, contrast, vignette, blurQuality, boost, sunVis;
+    uniform vec3 tint, sunCol; uniform vec2 sunPos; varying vec2 vUv;
     float h11(float n){ return fract(sin(n*91.345)*47453.5453); }
+    float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     void main(){
-      vec4 s = texture2D(tDiffuse, vUv); vec3 c = s.rgb;
-      float l = dot(c, vec3(.2126,.7152,.0722));
-      c = max(mix(vec3(l), c, sat), 0.) * tint;
+      vec2 dv = (vUv - 0.5) * vec2(res.x / res.y, 1.0);
+      float rr = length(dv);
+      vec4 s = texture2D(tDiffuse, vUv);
+      vec3 c = s.rgb;
+      // Cheap radial edge motion blur + subtle peripheral chromatic punch at speed (disabled on Low for 0 extra taps)
+      float blurAmt = (speed * 0.72 + boost * 0.45) * smoothstep(0.20, 0.88, rr);
+      if (blurQuality > 0.5 && blurAmt > 0.015) {
+        vec2 dir = (vUv - 0.5) * (0.011 + 0.008 * boost) * blurAmt;
+        vec3 acc = c * 0.34;
+        float wsum = 0.34;
+        if (blurQuality > 1.5) {
+          // 5-tap High quality radial motion blur
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.35, 0.001, 0.999)).rgb * 0.22;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.70, 0.001, 0.999)).rgb * 0.17;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.05, 0.001, 0.999)).rgb * 0.13;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.45, 0.001, 0.999)).rgb * 0.09;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.85, 0.001, 0.999)).rgb * 0.05;
+          wsum = 1.0;
+        } else {
+          // 3-tap Medium quality radial motion blur
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.55, 0.001, 0.999)).rgb * 0.30;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.15, 0.001, 0.999)).rgb * 0.22;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.75, 0.001, 0.999)).rgb * 0.14;
+          wsum = 1.0;
+        }
+        c = acc / wsum;
+        // Subtle peripheral chromatic dispersion during high-speed / boost
+        float ca = (0.0014 + 0.0022 * boost) * blurAmt;
+        if (ca > 0.0004) {
+          vec2 caOff = (vUv - 0.5) * ca;
+          c.r = mix(c.r, texture2D(tDiffuse, clamp(vUv + caOff, 0.001, 0.999)).r, 0.55);
+          c.b = mix(c.b, texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b, 0.55);
+        }
+      }
+      // Subtle sun veil + soft horizontal anamorphic glint when looking toward a low sun (Med/High only)
+      if (blurQuality > 0.5 && sunVis > 0.01) {
+        vec2 sd = (vUv - sunPos) * vec2(res.x / res.y, 1.0);
+        float d = length(sd);
+        float veil = exp(-d * 2.2) * 0.095 + exp(-d * 7.5) * 0.11;
+        float streak = exp(-abs(sd.y) * 28.0) * exp(-abs(sd.x) * 2.6) * 0.075;
+        c += sunCol * (veil + streak) * sunVis;
+      }
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = max(mix(vec3(l), c, sat), 0.0) * tint;
+      // Subtle filmic split-tone: crisp cool shadow depth, warm sunlit highlight sheen
+      vec3 coolShad = vec3(0.96, 0.985, 1.03);
+      vec3 warmHigh = vec3(1.025, 1.005, 0.975);
+      c *= mix(coolShad, warmHigh, smoothstep(0.18, 0.78, l));
       // S-curve around mid grey: deeper shadows, brighter mids, highlights roll off instead of clipping
-      vec3 sc = c * c * (3. - 2. * c);
-      c = mix(c, sc, clamp(contrast - 1., 0., 1.));
-      vec2 dv = (vUv - .5) * vec2(res.x / res.y, 1.);
-      c *= 1. - vignette * smoothstep(.35, 1.05, length(dv));
-      float unit = res.y / 360.; // streak geometry scales with the frame height, not with pixels
+      vec3 sc = c * c * (3.0 - 2.0 * c);
+      c = mix(c, sc, clamp(contrast - 1.0, 0.0, 1.0));
+      c *= 1.0 - vignette * smoothstep(0.35, 1.08, rr);
+      float unit = res.y / 360.0; // streak geometry scales with the frame height, not with pixels
       if (rain > 0.02) {
-        vec2 p = vUv * res / unit; float a = 0.;
+        vec2 p = vUv * res / unit; float a = 0.0;
         for (int k = 0; k < 2; k++) {
-          float sp = k == 0 ? 3. : 5., spd = k == 0 ? 95. : 150., len = k == 0 ? 14. : 9.;
-          float u = p.x - p.y*0.25, w = p.y;
-          float col = floor(u / sp), r = h11(col + float(k)*17.3);
-          float edge = abs(fract(u / sp) - .5) * sp;
-          if (edge < .35 && r < rain*0.4) {
-            float q = fract((w + time*spd*(0.8 + r*0.5)) / (len*(1.8 + r*2.)) + r*9.);
-            a = max(a, q < 0.35 ? 1. - q/0.35 : 0.);
+          float sp = k == 0 ? 3.0 : 5.2, spd = k == 0 ? 105.0 : 165.0, len = k == 0 ? 15.0 : 10.0;
+          float u = p.x - p.y * 0.26, w = p.y;
+          float col = floor(u / sp), r = h11(col + float(k) * 17.3);
+          float edge = abs(fract(u / sp) - 0.5) * sp;
+          if (edge < 0.36 && r < rain * 0.42) {
+            float q = fract((w + time * spd * (0.8 + r * 0.5)) / (len * (1.8 + r * 2.0)) + r * 9.0);
+            float taper = smoothstep(0.0, 0.08, q) * (1.0 - smoothstep(0.08, 0.38, q));
+            a = max(a, taper * (1.0 - edge / 0.36));
           }
         }
-        c = mix(c, vec3(.78,.84,.92), a*0.22*rain);
+        // Subtle wet-lens edge bokeh droplets on Med/High during rain
+        if (blurQuality > 0.5 && rr > 0.38) {
+          vec2 cell = floor(vUv * vec2(26.0, 15.0));
+          vec2 cf = fract(vUv * vec2(26.0, 15.0)) - 0.5;
+          float rnd = h21(cell);
+          float dropLife = fract(time * (0.12 + rnd * 0.14) + rnd * 7.3);
+          vec2 jitter = (vec2(h21(cell + 1.7), h21(cell + 9.2)) - 0.5) * 0.45;
+          jitter.y -= dropLife * 0.25;
+          float rad = 0.09 + rnd * 0.09;
+          float dd = length(cf - jitter);
+          float drop = smoothstep(rad, rad * 0.25, dd) * smoothstep(0.0, 0.15, dropLife) * (1.0 - smoothstep(0.65, 1.0, dropLife));
+          float edgeMask = smoothstep(0.38, 0.85, rr) * step(0.68 - rain * 0.22, rnd);
+          float rim = smoothstep(rad * 0.9, rad * 0.45, dd) * smoothstep(rad * 0.15, rad * 0.55, dd);
+          c += vec3(0.12, 0.15, 0.19) * (drop * 0.35 + rim * 0.85) * edgeMask * rain;
+        }
+        c = mix(c, vec3(0.80, 0.86, 0.94), a * 0.24 * rain);
       }
-      if (speed > 0.02) {
-        float rr = length(dv), ang = atan(dv.y, dv.x);
-        float ray = floor(ang * 64.), rh = h11(ray + 3.1);
-        float ph = fract(rr * 2.2 - time * (1.6 + rh * 1.4) + rh * 7.);
-        float edge = smoothstep(.5, .85, rr);
-        float on = step(1. - speed * .45, rh) * step(ph, .22) * edge;
-        c = mix(c, vec3(1.), on * .16 * speed);
+      if (speed > 0.02 || boost > 0.02) {
+        float ang = atan(dv.y, dv.x);
+        float ray = floor(ang * 72.0), rh = h11(ray + 3.1);
+        float rayF = abs(fract(ang * 72.0) - 0.5) * 2.0;
+        float ph = fract(rr * 2.1 - time * (2.0 + rh * 1.6 + boost * 1.1) + rh * 7.0);
+        float edge = smoothstep(0.45, 0.88, rr);
+        float streak = (1.0 - smoothstep(0.14, 0.82, rayF)) * smoothstep(0.0, 0.06, ph) * (1.0 - smoothstep(0.06, 0.28, ph));
+        float on = step(1.0 - (speed * 0.46 + boost * 0.24), rh) * streak * edge;
+        // Secondary fine outer wind needles on Med/High for richer sense of pace (0 extra texture reads)
+        if (blurQuality > 0.5) {
+          float ray2 = floor(ang * 136.0), rh2 = h11(ray2 + 19.7);
+          float rayF2 = abs(fract(ang * 136.0) - 0.5) * 2.0;
+          float ph2 = fract(rr * 3.0 - time * (3.2 + rh2 * 2.1 + boost * 1.4) + rh2 * 13.0);
+          float st2 = (1.0 - smoothstep(0.10, 0.68, rayF2)) * smoothstep(0.0, 0.05, ph2) * (1.0 - smoothstep(0.05, 0.22, ph2));
+          on = max(on, step(1.0 - (speed * 0.34 + boost * 0.32), rh2) * st2 * smoothstep(0.54, 0.95, rr) * 0.85);
+        }
+        vec3 lineCol = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.93, 0.78), clamp(boost * 1.1, 0.0, 1.0));
+        c = mix(c, lineCol, on * (0.17 * speed + 0.11 * boost));
       }
       gl_FragColor = vec4(c, s.a);
     }`,
@@ -81,50 +160,75 @@ class SceneGTAOPass extends GTAOPass {
  */
 export function buildEnv(pmrem, kind = 'room', spec = null) {
   if (kind === 'neon') {
-    const src = new THREE.Scene(); src.background = new THREE.Color(0x07040e);
-    const sign = (c, x, y, z, w, h) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(4), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); src.add(m); };
-    // a ring of smaller signs in mixed colours at 8..35 deg elevation (what a wet road mirrors from the chase camera): puddles pick up
-    // different hues across the road and as the car turns, instead of one sign flooding every puddle with a single colour
-    const hues = [0xff2bd6, 0x27f0ff, 0xffa21f, 0xff2bd6, 0x4a6bff, 0x27f0ff, 0xff4a6a]; // magenta and cyan lead (the street's signature)
-    for (let k = 0; k < 15; k++) {
-      const a = (k - 4 + 0.22 * Math.sin(k * 2.4)) / 15 * Math.PI * 2, r = 13 + (k % 3), big = k % 5 === 0;
-      sign(hues[(k * 3) % hues.length], Math.cos(a) * r, 2.2 + ((k * 5) % 7) * 0.95, Math.sin(a) * r, big ? 5.5 : 2.6 + (k % 4) * 0.5, big ? 3.6 : 1.5 + (k % 3) * 0.6);
+    const src = new THREE.Scene(); src.background = new THREE.Color(0x080412);
+    const sign = (c, x, y, z, w, h, mult = 4.6) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(mult), side: THREE.DoubleSide }));
+      m.position.set(x, y, z); m.lookAt(0, 0, 0); src.add(m);
+    };
+    // Multi-tier ring of neon signs + overhead street light ribbons so curved car paint, visors and puddles catch vibrant city streaks
+    const hues = [0xff2bd6, 0x27f0ff, 0xffa21f, 0xff2bd6, 0x4a6bff, 0x27f0ff, 0xff4a6a, 0x36ffa8];
+    for (let k = 0; k < 18; k++) {
+      const a = (k - 4 + 0.22 * Math.sin(k * 2.4)) / 18 * Math.PI * 2, r = 13 + (k % 3), big = k % 5 === 0;
+      sign(hues[(k * 3) % hues.length], Math.cos(a) * r, 2.0 + ((k * 5) % 7) * 0.95, Math.sin(a) * r, big ? 6.0 : 2.8 + (k % 4) * 0.55, big ? 3.8 : 1.5 + (k % 3) * 0.6);
     }
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0x2a1648, side: THREE.DoubleSide })); top.position.y = 14; top.rotation.x = Math.PI / 2; src.add(top);
-    return pmrem.fromScene(src, 0.03).texture;
+    // Overhead sodium/cool-white gantry strips so car roofs and noses get crisp longitudinal specular lines
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.4;
+      sign(k % 2 ? 0x9fd8ff : 0xff7ae6, Math.cos(a) * 10, 12.5, Math.sin(a) * 10, 10, 1.4, 2.4);
+    }
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x2d1852, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
+    const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x160c24, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
+    return pmrem.fromScene(src, 0.025).texture;
   } else if (kind === 'night') {
-    // night circuit: deep blue dome, a ring of warm floodlight panels, dark ground
-    const src = new THREE.Scene(); src.background = new THREE.Color(0x05070f);
-    for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2, m = new THREE.Mesh(new THREE.PlaneGeometry(5, 2.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.8, 2.4), side: THREE.DoubleSide })); m.position.set(Math.cos(a) * 14, 7, Math.sin(a) * 14); m.lookAt(0, 0, 0); src.add(m); }
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0x141c3a, side: THREE.DoubleSide })); top.position.y = 14; top.rotation.x = Math.PI / 2; src.add(top);
-    return pmrem.fromScene(src, 0.03).texture;
+    // Floodlit night circuit: deep indigo zenith, warm-amber horizon bounce, crisp stadium floodlight banks
+    const src = new THREE.Scene(); src.background = new THREE.Color(0x060916);
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2;
+      const warm = k % 2 === 0;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.4), new THREE.MeshBasicMaterial({ color: warm ? new THREE.Color(3.8, 3.3, 2.5) : new THREE.Color(2.4, 2.7, 3.6), side: THREE.DoubleSide }));
+      m.position.set(Math.cos(a) * 14, 6.5 + (k % 2) * 2.5, Math.sin(a) * 14); m.lookAt(0, 0, 0); src.add(m);
+    }
+    const hor = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x262044, side: THREE.BackSide }));
+    hor.position.y = 1.2; src.add(hor);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x162044, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
+    const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x18120c, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
+    return pmrem.fromScene(src, 0.025).texture;
   } else if (kind === 'sky') {
-    // outdoor probe built from the theme's own sky: zenith / horizon colours, cloud masses (cover and colour follow the weather), sun
-    // panel, ground bounce. Without a spec it is a generic clear summer sky (car editor preview).
-    const P = { top: [0.16, 0.33, 0.78], bot: [0.5, 0.66, 0.86], gnd: [0.2, 0.22, 0.18], sunDir: [-0.5, 0.7, 0.45], sunCol: [1.6, 1.52, 1.36], cloudCol: [0.8, 0.8, 0.8], cover: 0.35, strips: 0.85, ...(spec || {}) };
+    // Outdoor probe built from the theme's own sky: zenith / horizon colours, cloud masses (cover and colour follow the weather),
+    // Mie sun halo, crisp horizon sheen, and ground bounce. Without a spec it is a clear summer sky (car editor preview).
+    const P = { top: [0.16, 0.33, 0.78], bot: [0.5, 0.66, 0.86], gnd: [0.2, 0.22, 0.18], sunDir: [-0.5, 0.7, 0.45], sunCol: [1.9, 1.78, 1.54], cloudCol: [0.84, 0.84, 0.84], cover: 0.35, strips: 0.95, ...(spec || {}) };
     const src = new THREE.Scene();
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 12), new THREE.ShaderMaterial({
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 14), new THREE.ShaderMaterial({
       side: THREE.BackSide,
       uniforms: { top: { value: new THREE.Vector3(...P.top) }, bot: { value: new THREE.Vector3(...P.bot) }, gnd: { value: new THREE.Vector3(...P.gnd) }, sunDir: { value: new THREE.Vector3(...P.sunDir).normalize() },
         sunCol: { value: new THREE.Vector3(...P.sunCol) }, cloudCol: { value: new THREE.Vector3(...P.cloudCol) }, cover: { value: P.cover } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader: `varying vec3 vP; uniform vec3 top, bot, gnd, sunDir, sunCol, cloudCol; uniform float cover;
         void main(){
-          vec3 d = normalize(vP); float y = d.y, yu = max(y, 0.);
-          vec3 c = mix(bot, top, pow(yu, .42));
-          vec2 q = d.xz / (yu + .25) * 1.6;   // broad cloud masses: low frequency, the prefilter blurs them anyway
-          float n = .5 + .28 * sin(q.x * 1.7 + 1.3) * sin(q.y * 1.3 + .7) + .22 * sin(q.x * 2.9 - q.y * 2.3 + 2.1);
-          float lo = .92 - cover - .5 * smoothstep(.82, .95, cover), den = smoothstep(lo, lo + .3, n) * smoothstep(0., .2, y);
+          vec3 d = normalize(vP); float y = d.y, yu = max(y, 0.0);
+          vec3 c = mix(bot, top, pow(yu, 0.42));
+          // Crisp bright horizon band makes curved car paint and visors read immediately as glossy outdoor reflections
+          float hBand = exp(-abs(y) * 14.0) * 0.22;
+          c += bot * hBand;
+          vec2 q = d.xz / (yu + 0.25) * 1.6;
+          float n = 0.5 + 0.28 * sin(q.x * 1.7 + 1.3) * sin(q.y * 1.3 + 0.7) + 0.22 * sin(q.x * 2.9 - q.y * 2.3 + 2.1);
+          float lo = 0.92 - cover - 0.5 * smoothstep(0.82, 0.95, cover), den = smoothstep(lo, lo + 0.3, n) * smoothstep(0.0, 0.2, y);
           c = mix(c, cloudCol, den);
-          if (y <= 0.) c = mix(gnd * .45, gnd, smoothstep(-.5, 0., y));
-          c += sunCol * smoothstep(.99, .997, dot(d, sunDir)) * (1. - den);
-          gl_FragColor = vec4(c, 1.);
+          if (y <= 0.0) c = mix(gnd * 0.42, gnd, smoothstep(-0.5, 0.0, y));
+          float sd = max(dot(d, sunDir), 0.0);
+          c += sunCol * (pow(sd, 16.0) * 0.28 + smoothstep(0.985, 0.997, sd) * 1.6) * (1.0 - den * 0.85);
+          gl_FragColor = vec4(c, 1.0);
         }`,
     }));
     src.add(dome);
-    // a couple of soft studio strips so the clearcoat catches clean highlights along the body (fade out under an overcast sky)
-    if (P.strips > 0.01) for (const [x, y, z] of [[0, 14, 0], [10, 6, -8]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(P.strips), side: THREE.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); src.add(m); }
-    const rt = pmrem.fromScene(src, 0.02);
+    // Soft overhead highlight ribbons so clearcoat bodywork catches sweeping automotive reflections (fade out under overcast)
+    if (P.strips > 0.01) {
+      for (const [x, y, z, w, h] of [[0, 14, 0, 16, 3.2], [11, 6.5, -8, 13, 2.6], [-11, 5.5, 9, 12, 2.2]]) {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color().setScalar(P.strips * 1.05), side: THREE.DoubleSide }));
+        m.position.set(x, y, z); m.lookAt(0, 0, 0); src.add(m);
+      }
+    }
+    const rt = pmrem.fromScene(src, 0.018);
     dome.geometry.dispose(); dome.material.dispose();
     return rt.texture;
   } else return pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -135,7 +239,7 @@ export class PostFx {
     this.preset = null; this.gfx = null; this.config = null; this._topo = null;
     this.w = 1; this.h = 1; this.dpr = 1;
     this.ao = null; this.bloom = null; this.grade = null; this.aaPass = null;
-    this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0 };
+    this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0, boost: 0, blurQuality: 2, sunX: 0.5, sunY: 0.5, sunVis: 0, sunCol: [1, 0.85, 0.65] };
     this.mood = { exposure: 1, bloom: 1, aoBlend: 0.6, contrast: 1.12, sat: 1.1, vignette: 0.18, threshold: 1 };
     this.pmrem = new THREE.PMREMGenerator(renderer); this.envs = {};
   }
@@ -193,7 +297,7 @@ export class PostFx {
       if (ao !== 'off') {
         this.ao = new SceneGTAOPass(this.scene, this.camera, this.w, this.h);
         // small world radius: darkens contacts and creases (car on road, barrier foot, crowd rows), never a screen-wide grey veil
-        this.ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
+        this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
         this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
         this.ao.blendIntensity = this.mood.aoBlend;
         this.composer.addPass(this.ao);
@@ -254,6 +358,11 @@ export class PostFx {
   render(dt) {
     const U = this.grade.uniforms, f = this.fx;
     U.rain.value = f.rain; U.time.value = f.time; U.sat.value = f.sat * this.mood.sat; U.tint.value.set(f.tint[0], f.tint[1], f.tint[2]); U.speed.value = f.speed;
+    U.boost.value = f.boost ?? 0;
+    U.blurQuality.value = f.blurQuality ?? 2;
+    U.sunPos.value.set(f.sunX ?? 0.5, f.sunY ?? 0.5);
+    U.sunVis.value = f.sunVis ?? 0;
+    if (f.sunCol) U.sunCol.value.set(f.sunCol[0], f.sunCol[1], f.sunCol[2]);
     this.composer.render(dt);
   }
   dispose() {

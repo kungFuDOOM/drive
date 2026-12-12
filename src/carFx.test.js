@@ -46,4 +46,70 @@ describe('tyre effects pool', () => {
     expect(fx.points.isPoints).toBe(true); expect(fx.marks.isMesh).toBe(true);
     fx.clear(); expect(fx.alive()).toBe(0); expect(fx.mCount).toBe(0);
   });
+
+  it('sparks fire on wall scrape, car contact, and impact bursts, hide when idle, and scale with quality', () => {
+    const fx = new CarFx(), m = makeCar('gp', TEAMS[0], false, false, 0);
+    // Dry clean driving emits zero sparks and keeps sparks mesh hidden (0 draw calls)
+    frames(fx, car(), m, 30);
+    expect(fx.aliveSparks()).toBe(0);
+    expect(fx.sparks.visible).toBe(false);
+
+    // Wall scrape throws continuous bright sparks that bounce and eventually expire
+    frames(fx, car({ scrape: 0.15, v: 55 }), m, 20);
+    expect(fx.aliveSparks()).toBeGreaterThan(8);
+    expect(fx.sparks.visible).toBe(true);
+    for (let k = 0; k < 60; k++) fx.update(1 / 60);
+    expect(fx.aliveSparks()).toBe(0);
+    expect(fx.sparks.visible).toBe(false);
+
+    // Impact bursts scale down on Low vs High and stay deterministic
+    const runImpact = (q) => {
+      const f = new CarFx(); f.setQuality(q, 1);
+      f.emitImpact(car({ v: 60 }), { x: 0, y: 0, z: 0, theta: 0, d: 8 }, 0.9, 'wall');
+      f.update(1 / 60);
+      return { n: f.aliveSparks(), verts: Array.from(f.sverts.slice(0, 48)).join() };
+    };
+    const hi = runImpact(2), hi2 = runImpact(2), lo = runImpact(0);
+    expect(hi.n).toBe(hi2.n);
+    expect(hi.verts).toBe(hi2.verts);
+    expect(hi.n).toBeGreaterThan(lo.n);
+    expect(lo.n).toBeGreaterThanOrEqual(4);
+  });
+
+  it('wet road and rain rooster-tail spray scales with wetness, speed, quality, and hides when dry or weatherFx off', () => {
+    const fx = new CarFx(), m = makeCar('gp', TEAMS[0], false, false, 0);
+    const runSpray = (c, opts, n = 40) => {
+      for (let k = 0; k < n; k++) {
+        pose.x += Math.sin(pose.theta) * c.v * (1 / 60);
+        pose.z += Math.cos(pose.theta) * c.v * (1 / 60);
+        fx.emitCar(c, m, pose, 1 / 60, 'gp', opts);
+        fx.update(1 / 60);
+      }
+    };
+    // Dry asphalt: 0 spray, hidden mesh
+    runSpray(car({ v: 60 }), { wetness: 0, rain: 0 }, 30);
+    expect(fx.aliveSpray()).toBe(0);
+    expect(fx.spray.visible).toBe(false);
+
+    // Wet road at speed: generates rooster-tail spray plume
+    runSpray(car({ v: 65 }), { wetness: 0.8, rain: 0.6 }, 45);
+    const hiSpray = fx.aliveSpray();
+    expect(hiSpray).toBeGreaterThan(15);
+    expect(fx.spray.visible).toBe(true);
+
+    // Low quality caps active spray pool well below High
+    const loFx = new CarFx(), loM = makeCar('gp', TEAMS[0], false, false, 0);
+    loFx.setQuality(0, 1);
+    for (let k = 0; k < 120; k++) { loFx.emitCar(car({ v: 75 }), loM, pose, 1 / 60, 'gp', { wetness: 1, rain: 1 }); loFx.update(1 / 60); }
+    expect(loFx.aliveSpray()).toBeGreaterThan(0);
+    expect(loFx.aliveSpray()).toBeLessThanOrEqual(96);
+
+    // weatherFx = off (scale 0) clears and suppresses spray completely
+    fx.setQuality(2, 0);
+    expect(fx.aliveSpray()).toBe(0);
+    expect(fx.spray.visible).toBe(false);
+    runSpray(car({ v: 70 }), { wetness: 1, rain: 1 }, 20);
+    expect(fx.aliveSpray()).toBe(0);
+  });
 });
+
