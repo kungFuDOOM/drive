@@ -73,17 +73,25 @@ const isTouch = matchMedia('(pointer:coarse)').matches || 'ontouchstart' in wind
 if (isTouch) document.body.classList.add('touch');
 
 // ---------- renderer: full device resolution, filmic tone mapping, post-processing pipeline (see postfx.js / gfx.js) ----------
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by the composer's OutputPass
-renderer.toneMappingExposure = 1;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed from three; PCFShadowMap + shadow.radius gives the soft penumbra
-renderer.shadowMap.autoUpdate = false; // re-rendered every frame (car shadows must track the interpolated cars on 120 Hz screens)
+// null without WebGL: the menus and boards still work, nothing is drawn in 3D and no session can start.
+const renderer = (() => { try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch { return null; } })();
+if (renderer) {
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by the composer's OutputPass
+  renderer.toneMappingExposure = 1;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed from three; PCFShadowMap + shadow.radius gives the soft penumbra
+  renderer.shadowMap.autoUpdate = false; // re-rendered every frame (car shadows must track the interpolated cars on 120 Hz screens)
+} else {
+  document.body.classList.add('nogl');
+  $('noGl').classList.remove('hidden');
+}
+/** Flash the notice again when something that needs 3D is pressed. */
+function flashNoGl() { showTestBanner(''); const el = $('noGl');el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.5, 3200);
-const post = new PostFx(renderer, scene, camera);
-scene.environment = post.env('room');
+const post = renderer && new PostFx(renderer, scene, camera);
+scene.environment = post?.env('room') ?? null;
 
 // graphics settings store (persisted in drive-gfx-v1 with one-time fallback from save.settings.gfx)
 const store = (() => { try { localStorage.setItem('_t', '1'); localStorage.removeItem('_t'); return localStorage; } catch { return null; } })();
@@ -96,7 +104,7 @@ let rainFxScale = WEATHER_FX_SCALE[gfxSettings.weatherFx] ?? 1;
 let urlAutoLock = false;
 const fpsBadge = $('fpsBadge');
 let fpsBadgeTimer = 0, lastFpsShown = -1;
-post.setConfig(gfxSettings);
+post?.setConfig(gfxSettings);
 // adaptive quality state (detail level may only step below the user's chosen detail ceiling when autoQuality is on)
 const initDetail = DETAIL_LEVEL[gfxSettings.detail] ?? 2;
 const perf = { level: initDetail, auto: !navigator.webdriver && !!gfxSettings.autoQuality, fps: 60, gov: new QualityGovernor({ level: initDetail, max: initDetail }) };
@@ -105,9 +113,9 @@ let VW = innerWidth, VH = innerHeight, DPR = 1;
 function resize() {
   VW = innerWidth; VH = innerHeight;
   DPR = pixelRatioFor(window.devicePixelRatio || 1, gfxSettings.dprCap);
-  renderer.setPixelRatio(DPR);
-  renderer.setSize(VW, VH, false);
-  post.setSize(VW, VH, DPR);
+  renderer?.setPixelRatio(DPR);
+  renderer?.setSize(VW, VH, false);
+  post?.setSize(VW, VH, DPR);
   camera.aspect = VW / VH; camera.updateProjectionMatrix();
 }
 /** Vertical FOV that keeps at least `hfovMin` degrees of horizontal view (portrait phones). */
@@ -261,6 +269,7 @@ function buildGhostMesh() {
   ghostMesh.group.visible = false; scene.add(ghostMesh.group);
 }
 function startRace(o = {}) {
+  if (!renderer) { flashNoGl(); return null; }
   voice.stopAll(); director.stop(); voiceQueue.clear();
   cancelIntro();
   const { grid, playerTeam, driver, keepCareer, restore, rng, daily, test, ...rest } = o;
@@ -528,6 +537,7 @@ function exitReplay() { if (replayFromAdmin) location.assign('./admin.html'); el
 /** `from`: a signed-in row loader (links from admin.html); without it the replay asks for the owner key. */
 function showReplay(id, from = null) {
   replayFromAdmin = !!from;
+  if (!renderer) { flashNoGl(); return; } // the replay is all 3D
   cancelIntro(true);
   voice.stopAll(); director.stop(); voiceQueue.clear();
   hideVoiceCaption();
@@ -1311,6 +1321,7 @@ function ensurePreview() {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; previewScene.add(ground);
 }
 function setPreviewTeam(team) {
+  if (!renderer) return; // the editor still works, without the 3D car
   ensurePreview();
   if (previewCar) { previewScene.remove(previewCar.group); disposeCar(previewCar); }
   previewCar = makeCar('gp', team, false, false, 0);
@@ -1860,7 +1871,7 @@ function applySettings(next, prev = null, syncSave = true) {
   perf.auto = !navigator.webdriver && !urlAutoLock && !!next.autoQuality;
 
   const postChanged = !prev || prev.aa !== next.aa || prev.ao !== next.ao || prev.bloom !== next.bloom || isLowTierBloom(prev) !== isLowTierBloom(next);
-  if (postChanged) post.setConfig(next);
+  if (postChanged) post?.setConfig(next);
 
   if (!prev || prev.dprCap !== next.dprCap) {
     resize();
@@ -1927,6 +1938,7 @@ function frame(now) {
   pollFrontPad(now);
   syncMusic();
   requestAnimationFrame(frame);
+  if (!renderer) return; // gamepad menus and music above still run
   const rawDt = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, rawDt); last = now;
   // A software GPU can spend well over 500ms on a heavy circuit. Dropping those frames
   // made perfStats() report 0 fps and 0 frames. Only real stalls (backgrounded tab) are ignored.
@@ -2089,7 +2101,7 @@ window.__game = {
   },
   carFx, boards: () => boards?.plan || [],
   /** frame-time stats over the last ~240 frames: {frames, avgMs, p95Ms, maxMs, fps, spikes, allocBytesPerFrame (-1 if unsupported)} + render size; reset=true clears the window */
-  perfStats: (reset = false) => { const r = { ...frameStats.snapshot(), quality: perf.level, gfx, settings: { ...gfxSettings }, dpr: DPR, canvas: renderer.domElement.width + 'x' + renderer.domElement.height, drawCalls: sceneCalls, triangles: sceneTris }; if (reset) frameStats.reset(); return r; }, setAutopilot, toggleCamera, setCamera, setQuality, hold: (on = true) => { holdSim = !!on; },
+  perfStats: (reset = false) => { const r = { ...frameStats.snapshot(), quality: perf.level, gfx, settings: { ...gfxSettings }, dpr: DPR, canvas: canvas.width + 'x' + canvas.height, drawCalls: sceneCalls, triangles: sceneTris }; if (reset) frameStats.reset(); return r; }, setAutopilot, toggleCamera, setCamera, setQuality, hold: (on = true) => { holdSim = !!on; },
   /** put the player in the pit box in the service state (crew visible, car jacked). hold freezes the sim for screenshots. */
   pitService: (choice = 'dry', serv = 1.2, hold = true) => {
     const p = race.player, T = track, s = T.boxU(p.teamIndex) - 0.6, sw = ((s % T.length) + T.length) % T.length, a = T.at(s, T.boxD(Math.floor(sw / T.ds) % T.n));

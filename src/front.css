@@ -372,6 +372,13 @@ div.teamchip { cursor: default; max-width: 100%; align-self: flex-start; }
 .front table.stand td { padding: 2px 4px; }
 .front table.stand tr.me { color: var(--gold); background: rgba(255, 225, 74, .14); }
 
+/* no WebGL: a notice pinned to the bottom, with room kept for it under every screen */
+.no-gl { position: fixed; left: 50%; bottom: calc(var(--sa-b) + 8px); transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 8px 12px; background: #e8472a; border: 2px solid #fff; box-shadow: 3px 3px 0 #7d1d0c; color: #fff; font: 700 13px/1.35 "Segoe UI", system-ui, sans-serif; text-align: center; pointer-events: none; }
+.no-gl.hidden { display: none; }
+.no-gl.flash { animation: no-gl-flash .3s steps(2, end) 3; }
+@keyframes no-gl-flash { 50% { background: #ffe14a; color: #15151a; } }
+body.nogl .screen { padding-bottom: calc(var(--sa-b) + 58px); }
+
 .pop {
   position: absolute;
   inset: 0;
