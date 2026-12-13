@@ -10,17 +10,18 @@ const CP = [
   [0, 3, 260, 10.2, 16], [130, 3, 260, 10.2, 16], [255, 3, 260, 10.2, 16],
   // First Turn: fast left, the climb starts at once
   [320, 4, 246, 9, 14], [365, 6.5, 198, 8.6, 13], [378, 9, 140, 8.4, 12],
-  // S-Bends: three direction changes, still climbing
-  [338, 12, 88, 8.2, 12], [388, 15, 40, 8, 11], [342, 18, -8, 8, 11], [386, 20.5, -52, 8.2, 12],
+  // S-Bends: right, then left, then a short run up to the top
+  [338, 12, 88, 8.2, 12], [388, 15, 40, 8, 11],
   // Degner Pair: tighter, at the top
   [332, 21, -98, 7.7, 10], [268, 20.2, -128, 7.5, 9], [205, 19.2, -100, 8, 11],
   // Back Straight, along the south, starting to fall
   [100, 18, -108, 9.5, 16], [-10, 16.5, -100, 9.6, 16], [-120, 15, -88, 9.4, 16],
   // Spoon: double apex, the road drops away
   [-200, 13, -48, 8.6, 13], [-248, 10, 8, 8.4, 13], [-262, 8, 72, 8.6, 14], [-240, 6.5, 128, 8.8, 14],
-  // Long Left continues north off the spoon, then turns onto the straight once
-  [-255, 5.2, 172, 8.8, 14], [-285, 4.2, 214, 9.2, 15], [-305, 3.4, 248, 9.4, 15],
-  [-260, 3, 260, 10.2, 16], [-155, 3, 260, 10.2, 16], [-75, 3, 260, 10.2, 16],
+  // Long Left continues north off the spoon, then one banked bowl (about 55 m radius) onto the straight.
+  // Run-off is trimmed round the bowl to keep the top of the banking from towering
+  [-262, 5.2, 170, 8.8, 12], [-274, 4.2, 207, 9.2, 10], [-258, 3.4, 244, 9.4, 10],
+  [-215, 3, 260, 10.2, 12], [-155, 3, 260, 10.2, 16], [-75, 3, 260, 10.2, 16],
 ];
 const M = CP.length;
 
@@ -58,16 +59,16 @@ export default {
   // the long left on the west side. Negative lowers the inside (left) edge
   banking: [
     { a: 2.6, b: 5.4, deg: -8, ramp: 36 },
-    { a: 21.2, b: 23.2, deg: -14, ramp: 32 },
+    { a: 18, b: 21.3, deg: -18, ramp: 44 },
   ],
   sections: [
-    { name: 'Gate Straight', a: 22.8, b: M + 2.4, kind: 'straight' },
+    { name: 'Gate Straight', a: 20.8, b: M + 2.4, kind: 'straight' },
     { name: 'First Turn', a: 2.4, b: 5.6 },
-    { name: 'S-Bends', a: 5.6, b: 9.6, kind: 'climb' },
-    { name: 'Degner Pair', a: 9.6, b: 12.6 },
-    { name: 'Back Straight', a: 12.6, b: 15.6, kind: 'straight' },
-    { name: 'Spoon', a: 15.6, b: 19.6, kind: 'drop' },
-    { name: 'Long Left', a: 19.6, b: 22.8, kind: 'flowing' },
+    { name: 'S-Bends', a: 5.6, b: 7.6, kind: 'climb' },
+    { name: 'Degner Pair', a: 7.6, b: 10.6 },
+    { name: 'Back Straight', a: 10.6, b: 13.6, kind: 'straight' },
+    { name: 'Spoon', a: 13.6, b: 17.6, kind: 'drop' },
+    { name: 'Long Left', a: 17.6, b: 20.8, kind: 'flowing' },
   ],
   pit: { entry: -230, laneStart: -135, laneEnd: 105, exit: 190, speed: 22.5 },
   scenery,
