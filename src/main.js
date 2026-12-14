@@ -513,6 +513,7 @@ function startDaily(id) {
 /** RETRY / RESTART: a daily run repeats the same day, even if the reset has passed since it began. */
 function restartSession() {
   if (sessionKind === TEST_KIND && testRun) return startTest(testRun);
+  if (sessionKind === 'career') return startCareerRace(); // the round only advances when results are shown
   return sessionKind === 'daily' && dailyRun ? startDaily(dailyRun.dayId) : startRace();
 }
 $('dailyEntry').addEventListener('click', showDaily);
