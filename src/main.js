@@ -693,6 +693,15 @@ function updateBroadcast(dt) {
 // Audio unlock is permanently bound to real keyboard/pointer gestures, including iOS taps.
 addEventListener('pointerdown', () => { audio.init(); voice.unlock().catch(() => false); }, { capture: true });
 addEventListener('keydown', () => { audio.init(); voice.unlock().catch(() => false); }, { capture: true });
+// Backgrounding (app switch, lock screen): silence everything at once and pause a live race. It stays paused on
+// return. Window blur is deliberately not handled here.
+function onPageHidden() { audio.setHidden(true); if (state === 'racing') setPaused(true); }
+function onPageShown() { if (!document.hidden) audio.setHidden(false); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) onPageHidden(); else onPageShown(); });
+addEventListener('pagehide', onPageHidden);
+addEventListener('pageshow', onPageShown);
+// iOS can leave the context 'interrupted' after returning until a gesture resumes it.
+for (const type of ['touchstart', 'touchend', 'pointerdown', 'keydown']) addEventListener(type, onPageShown, { capture: true, passive: true });
 // Capture before driving controls: no steering, pause, throttle or gamepad action leaks through a skip.
 addEventListener('keydown', (e) => { if (state !== 'cinematic' || e.repeat) return; e.preventDefault(); e.stopImmediatePropagation(); skipIntro(); }, { capture: true });
 document.addEventListener('pointerdown', (e) => { if (state !== 'cinematic') return; e.preventDefault(); e.stopImmediatePropagation(); skipIntro(); }, { capture: true });

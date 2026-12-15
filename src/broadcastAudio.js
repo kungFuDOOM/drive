@@ -15,7 +15,7 @@ export class BroadcastAudio {
     this.engine.init();
     const ctx = this.engine.ctx;
     if (!ctx) return false;
-    if (this.ctx === ctx) { ctx.resume?.(); this.setSettings({ voiceVolume: this.volume, voiceMuted: this.muted }); return true; }
+    if (this.ctx === ctx) { this.resume();this.setSettings({ voiceVolume: this.volume, voiceMuted: this.muted }); return true; }
     this.ctx = ctx;
     this.mix = ctx.createGain();
     this.mix.gain.value = this.muted ? 0 : this.volume * 0.95;
@@ -35,8 +35,11 @@ export class BroadcastAudio {
       const buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate), src = this.ctx.createBufferSource();
       src.buffer = buffer; src.connect(this.mix); src.start(0);
     } catch { /* the normal context resume is still available */ }
-    return this.ctx.resume?.() || Promise.resolve();
+    return this.resume();
   }
+
+  /** The game's Audio decides whether the shared context may run (not while hidden or muted). */
+  resume() { return this.engine.wake ? this.engine.wake() : this.ctx.resume?.() || Promise.resolve(); }
 
   setSettings({ voiceVolume = 0.75, voiceMuted = false } = {}) {
     this.volume = Math.max(0, Math.min(1, Number(voiceVolume) || 0));

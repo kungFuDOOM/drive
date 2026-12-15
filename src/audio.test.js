@@ -48,10 +48,12 @@ describe('music bus', () => {
   afterEach(() => { for (const t of timers) clearInterval(t); timers.length = 0; });
 
   function install() {
-    const gain = () => ({ gain: { value: 0, calls: 0, setTargetAtTime(v) { this.value = v; this.calls++; }, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} });
+    const gain = () => ({ gain: { value: 0, calls: 0, setTargetAtTime(v) { this.value = v; this.calls++; }, setValueAtTime(v) { this.value = v; }, cancelScheduledValues() {}, exponentialRampToValueAtTime() {} }, connect() {} });
     const osc = () => ({ type: '', detune: { value: 0 }, frequency: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} });
     const ctx = {
-      currentTime: 1, sampleRate: 8000, destination: {},
+      currentTime: 1, sampleRate: 8000, destination: {}, state: 'running',
+      suspend() { this.state = 'suspended'; return Promise.resolve(); },
+      resume() { this.state = 'running'; return Promise.resolve(); },
       createGain: gain,
       createBiquadFilter: () => ({ type: '', frequency: { value: 0, setTargetAtTime() {} }, Q: { value: 0 }, connect() {} }),
       createOscillator: osc,
@@ -95,6 +97,22 @@ describe('music bus', () => {
     a.music = true;
     expect(a.step).toBe(stepped);
     expect(a.mg.gain.value).toBe(MUSIC_GAIN);
+  });
+
+  it('goes silent and suspends when the page is hidden, and only resumes if not muted', () => {
+    const a = install();
+    a.eg.gain.value = 0.3;
+    a.setHidden(true);
+    expect([a.master.gain.value, a.eg.gain.value, a.ctx.state]).toEqual([0, 0, 'suspended']);
+    a.init(); // a stray call while hidden must not restart it
+    expect(a.ctx.state).toBe('suspended');
+    a.setHidden(false);
+    expect([a.master.gain.value, a.ctx.state]).toEqual([0.5, 'running']);
+    a.setMuted(true);
+    a.setHidden(true); a.setHidden(false);
+    expect([a.master.gain.value, a.ctx.state]).toEqual([0, 'suspended']);
+    a.setMuted(false);
+    expect(a.ctx.state).toBe('running');
   });
 });
 
