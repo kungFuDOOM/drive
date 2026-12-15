@@ -68,7 +68,7 @@ export function gearModel(v, vTop, cur = 0) {
 }
 
 export class Audio {
-  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.raceMusic = localStorage.getItem(RACE_MUSIC_KEY) !== '0'; this.step = 0; this._musicOn = false; this.player = null; this._synthDuck = 1; }
+  constructor() { this.ctx = null; this.muted = localStorage.getItem('racer-mute') === '1'; this.raceMusic = localStorage.getItem(RACE_MUSIC_KEY) !== '0'; this.step = 0; this._musicOn = false; this.player = null; this._synthDuck = 1; this.hidden = false; }
   /** Fallback synth loop. Toggling does not rewind `step` or schedule a second copy; the music bus just opens or closes. */
   get music() { return this._musicOn; }
   set music(on) {
@@ -96,11 +96,11 @@ export class Audio {
   /** Takes effect on the next setMusic call. */
   setRaceMusic(on) { this.raceMusic = !!on; localStorage.setItem(RACE_MUSIC_KEY, this.raceMusic ? '1' : '0'); }
   init() {
-    if (this.ctx) { this.ctx.resume?.(); return; }
+    if (this.ctx) { this.wake(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC());
-    this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.5; this.master.connect(ctx.destination);
+    this.master = ctx.createGain(); this.master.gain.value = this._level(); this.master.connect(ctx.destination);
     // engine
     this.eg = ctx.createGain(); this.eg.gain.value = 0;
     this.ef = ctx.createBiquadFilter(); this.ef.type = 'lowpass'; this.ef.frequency.value = 900;
@@ -117,7 +117,34 @@ export class Audio {
   }
   setMuted(m) {
     this.muted = m; localStorage.setItem('racer-mute', m ? '1' : '0');
-    if (this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.5, this.ctx.currentTime, 0.02);
+    if (this.master) this.master.gain.setTargetAtTime(this._level(), this.ctx.currentTime, 0.02);
+    if (!m) this.wake();
+  }
+  _level() { return this.muted || this.hidden ? 0 : 0.5; }
+  /**
+   * Resume a suspended or (iOS) 'interrupted' context, unless muted or the page is hidden. It does not
+   * check for 'running': a suspend() still in flight reports that, and resume() on a running context is a no-op.
+   */
+  wake() {
+    if (!this.ctx || this.muted || this.hidden || this.ctx.state === 'closed') return Promise.resolve();
+    return this.ctx.resume?.()?.catch(() => {}) || Promise.resolve();
+  }
+  /**
+   * Page backgrounded / restored. rAF stops while hidden but the oscillators keep sounding at their last
+   * gain, so silence the graph and suspend the context here rather than from the frame loop.
+   */
+  setHidden(hidden) {
+    const was = this.hidden;
+    this.hidden = !!hidden;
+    if (!this.ctx) return;
+    if (this.hidden || was) {
+      const t = this.ctx.currentTime;
+      // Engine, squeal and kerb are zeroed too, so their old level cannot blip on return.
+      if (this.hidden) for (const g of [this.eg, this.sq, this.kr]) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t); }
+      this.master.gain.cancelScheduledValues(t); this.master.gain.setValueAtTime(this._level(), t);
+    }
+    if (this.hidden) this.ctx.suspend?.()?.catch(() => {});
+    else this.wake();
   }
   _note(freq, t, dur, type, gain) {
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
