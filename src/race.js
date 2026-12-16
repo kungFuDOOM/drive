@@ -8,6 +8,7 @@ import { DIFFICULTY, AI_PACE, paceGap } from './progress.js';
 import { createTimer, updateTimer, createGhostRecorder, recordGhost, resetGhost, finishGhost, currentLapTime } from './timing.js';
 
 import { carPose } from './pose.js';
+import { createTracker, recordCheckpoints } from './timingTower.js';
 import { steeringFilter, rotationTarget, rotationStep } from './feel.js';
 import { TEAMS } from './teams.js';
 import { speedProfile, driveAI, steerTo, speedControl, makePace } from './ai.js';
@@ -101,6 +102,9 @@ export class Race {
       if (i >= 0) this.playerSlot = i;
     }
     this._createCars();
+    // checkpoint times for the timing tower (passive; no effect on the sim)
+    this.cars.forEach((c, i) => { c._ti = i; });
+    this.tracker = Number.isFinite(this.laps) ? createTracker(this.cars.length, this.laps * track.length + 100) : null;
     this.player = this.cars.find((c) => c.isPlayer);
     this.autopilot = !!opts.aiOnly;
     // a race that starts wet: AI drivers start on wets (the human player's starting tyre is theirs to choose: untouched)
@@ -472,6 +476,7 @@ export class Race {
     car.s = loc.s;
     if (advanceLap(car.lap, car.s)) this._lapDone(car);
     car.progress = car.lap.progress;
+    if (this.tracker && this.phase !== 'countdown') recordCheckpoints(this.tracker, car._ti, car.progress, this.time, dt);
     if (!car.started && car.progress >= 0) { car.started = true; car.lapStart = this.time; }
     car.pose = carPose(T, car.s, car.pose, car.d); car.y = car.pose.y; // per-car object, reused every step
     // walls
