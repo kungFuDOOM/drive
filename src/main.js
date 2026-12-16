@@ -26,6 +26,7 @@ import { DIFFICULTY, loadSave, persist, isUnlocked, lockMessage, goalFor, evalua
 import { esc } from './html.js';
 import { loadGhost as readGhost, saveGhost as writeGhost, withLivery, ghostTeam } from './ghostStore.js';
 import { liveBoardHtml, resultsTableRows, championMessage } from './liveBoard.js';
+import { towerRows, towerHtml } from './timingTower.js';
 import { formatTime, formatDelta, currentLapTime, liveSector, sampleGhost } from './timing.js';
 import {
   loadCareer, saveCareer, loadGarage, saveGarage, GARAGE_KEY, newCareer, newSeason, nextRound, backdropTrackId, standings, careerGrid,
@@ -1430,6 +1431,23 @@ const hex = (n) => '#' + n.toString(16).padStart(6, '0');
 /** textContent / innerHTML writes only when the value changed (the HUD refreshes at 20 Hz; most fields are static between ticks) */
 function setTxt(id, v) { const el = $(id); if (el._v !== v) { el._v = v; el.textContent = v; } }
 function setHtml(id, v) { const el = $(id); if (el._v !== v) { el._v = v; el.innerHTML = v; } }
+// Career timing tower (left HUD, under #tl): checkpoint gaps from race.tracker, rewritten ~4x/s and only when changed.
+let towerMode = 'leader', towerT = -1;
+function updateTower() {
+  const el = $('tower'), on = sessionKind === 'career' && !race.solo && !!race.tracker;
+  if (el.classList.contains('hidden') === on) { el.classList.toggle('hidden', !on); $('board').classList.toggle('hidden', on || race.solo); towerT = -1; }
+  if (!on) return;
+  if (towerT >= 0 && Math.abs(race.time - towerT) < 0.25) return;
+  towerT = race.time;
+  // phone landscape / portrait: collapse to top 5 + the player
+  const small = window.innerHeight < 520 || window.innerWidth < window.innerHeight;
+  const rows = towerRows(race.tracker, race.order, race.track.length, towerMode, small ? 8 : 20, 5);
+  setHtml('tower', towerHtml(rows, towerMode));
+  const tl = $('tl');
+  const top = (tl.offsetTop + tl.offsetHeight + 4) + 'px';
+  if (el._top !== top) { el._top = top; el.style.top = top; el.style.setProperty('--tt', top); }
+}
+$('tower').addEventListener('click', () => { towerMode = towerMode === 'leader' ? 'interval' : 'leader'; towerT = -1; });
 function updateHud() {
   const p = race.player, tm = race.lapTimer;
   if (race.solo) { setHtml('pos', 'TIME TRIAL'); setTxt('lap', `L${p.laps + 1}`); }
@@ -1448,6 +1466,7 @@ function updateHud() {
   if (!race.solo) {
     setHtml('board', liveBoardHtml(race.order, p.pos));
   }
+  updateTower();
   const gp = $('gaps');
   if (!race.solo && race.phase === 'racing' && !p.finished) {
     const g = race.gaps(p); gp.classList.remove('hidden');

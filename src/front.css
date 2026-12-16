@@ -927,6 +927,23 @@ body:not(.touch) .help-touch { display: none; }
 #board li { padding: 1px 0; } #board li i { border-radius: 2px; }
 #board li.me { color: #ffe14a; background: rgba(255, 225, 74, .12); border-radius: 3px; }
 #bc { padding: 6px 10px; border-radius: 10px; background: rgba(8, 12, 20, .72); }
+/* career timing tower: left column under #tl (top set from #tl's height in updateTower); capped so it stays above BOOST */
+#tower {
+  left: calc(var(--sa-l) + 3px); top: 12em; margin: 0; padding: 3px 5px; list-style: none; width: 13em; max-width: 44vw;
+  max-height: calc(100% - var(--tt, 12em) - var(--sa-b) - var(--tb) - 24px); overflow: hidden; pointer-events: auto; cursor: pointer;
+  font-size: .72em; line-height: 1.2; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(10, 14, 22, .62); backdrop-filter: blur(6px);
+}
+#tower li { display: flex; gap: 4px; align-items: center; white-space: nowrap; padding: 1px 2px; }
+#tower li b { width: 1.4em; text-align: right; }
+#tower li i { display: inline-block; width: 3px; height: 1em; border-radius: 1px; flex: none; }
+#tower li .tg { flex: 1; min-width: 0; overflow: hidden; }
+#tower li em { font-style: normal; font-size: .95em; color: #dbe8f5; text-align: right; }
+#tower li.th { font-size: .85em; opacity: .65; letter-spacing: .08em; text-transform: uppercase; }
+#tower li.me { color: #ffe14a; background: rgba(255, 225, 74, .14); border-radius: 3px; }
+#tower li.me em { color: #ffe14a; }
+#tower li.gap { justify-content: center; opacity: .55; letter-spacing: 1px; padding: 0; }
+@media (max-height: 460px) and (min-aspect-ratio: 1/1) { #tower { font-size: .7em; padding: 2px 3px; } }
 /* phones: larger type in portrait, and the radio caption sits above the touch pedals instead of on the BOOST button */
 @media (max-aspect-ratio: 1/1) {
   #hud { --fs: clamp(10px, 3.1vw, 14px); --mm: clamp(72px, 24vw, 110px); }
