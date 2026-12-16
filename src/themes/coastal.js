@@ -26,7 +26,7 @@ export const COASTAL_STYLE = {
   lighthouseAt: [495, 360],
   sea: { level: 0, water: 0x1a78b8, sand: 0xe6d29e, mask: (x, z) => Math.max(smoothstep(590, 650, z), smoothstep(500, 560, x)) },
   fx: { sat: 1.05, tint: [1, 1, 1] },
-  mood: { exposure: 0.9, bloom: 0.5, env: 0.21, contrast: 1.66, sat: 1.24, shadTint: [0.94, 0.995, 1.045], highTint: [1.035, 1.005, 0.955] },
+  mood: { exposure: 0.9, bloom: 0.5, env: 0.21, contrast: 1.66, sat: 1.24 },
 };
 
 export function createCoastal() { return createCircuitDay(COASTAL_STYLE); }

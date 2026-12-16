@@ -27,16 +27,14 @@ export const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, res: { value: new THREE.Vector2(1280, 720) }, rain: { value: 0 }, time: { value: 0 }, sat: { value: 1 },
     contrast: { value: 1 }, vignette: { value: 0.18 }, tint: { value: new THREE.Vector3(1, 1, 1) }, speed: { value: 0 },
-    blurQuality: { value: 2 }, // 0 = off (Low), 1 = 3 taps (Med), 2 = 7-tap directional/radial + lens refraction (High)
+    blurQuality: { value: 2 }, // 0 = off (Low), 1 = 3 taps (Med), 2 = 7-tap directional/radial motion blur (High)
     boost: { value: 0 }, // 0..1 extra boost / tow punch
     turnVel: { value: 0 }, // smoothed camera yaw rate (-1..1) for directional cornering motion blur on High
-    shadTint: { value: new THREE.Vector3(0.96, 0.985, 1.03) },
-    highTint: { value: new THREE.Vector3(1.025, 1.005, 0.975) },
     sunPos: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 }, sunCol: { value: new THREE.Vector3(1.0, 0.85, 0.65) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float rain, time, sat, speed, contrast, vignette, blurQuality, boost, turnVel, sunVis;
-    uniform vec3 tint, sunCol, shadTint, highTint; uniform vec2 sunPos; varying vec2 vUv;
+    uniform vec3 tint, sunCol; uniform vec2 sunPos; varying vec2 vUv;
     float h11(float n){ return fract(sin(n*91.345)*47453.5453); }
     float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     void main(){
@@ -81,29 +79,20 @@ export const GradeShader = {
           c.b = mix(c.b, texture2D(tDiffuse, clamp(vUv - caOff, 0.001, 0.999)).b, 0.55);
         }
       }
-      // Subtle sun veil + soft horizontal anamorphic glint + warm lens ghost when looking toward a low sun (Med/High only)
+      // Subtle sun veil + soft horizontal anamorphic glint when looking toward a low sun (Med/High only)
       if (blurQuality > 0.5 && sunVis > 0.01) {
         vec2 sd = (vUv - sunPos) * vec2(res.x / res.y, 1.0);
         float d = length(sd);
-        float veil = exp(-d * 2.1) * 0.105 + exp(-d * 7.2) * 0.125;
-        float streak = exp(-abs(sd.y) * 26.0) * exp(-abs(sd.x) * 2.4) * 0.085;
-        vec3 flare = sunCol * (veil + streak);
-        if (blurQuality > 1.5) {
-          // Subtle secondary cinematic lens halo opposite the sun axis on High
-          vec2 gPos = vec2(1.0) - sunPos;
-          vec2 gd = (vUv - mix(sunPos, gPos, 0.68)) * vec2(res.x / res.y, 1.0);
-          float gDist = length(gd);
-          float ghost = exp(-abs(gDist - 0.13) * 34.0) * 0.035 + exp(-gDist * 9.0) * 0.028;
-          vec2 gd2 = (vUv - mix(sunPos, gPos, 1.25)) * vec2(res.x / res.y, 1.0);
-          float ghost2 = exp(-length(gd2) * 14.0) * 0.032;
-          flare += sunCol * vec3(1.05, 0.94, 0.82) * ghost + sunCol * vec3(0.82, 0.94, 1.12) * ghost2;
-        }
-        c += flare * sunVis;
+        float veil = exp(-d * 2.2) * 0.095 + exp(-d * 7.5) * 0.11;
+        float streak = exp(-abs(sd.y) * 28.0) * exp(-abs(sd.x) * 2.6) * 0.075;
+        c += sunCol * (veil + streak) * sunVis;
       }
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = max(mix(vec3(l), c, sat), 0.0) * tint;
-      // Per-theme filmic split-tone: shadow tint -> highlight sheen
-      c *= mix(shadTint, highTint, smoothstep(0.16, 0.78, l));
+      // Subtle filmic split-tone: crisp cool shadow depth, warm sunlit highlight sheen
+      vec3 coolShad = vec3(0.96, 0.985, 1.03);
+      vec3 warmHigh = vec3(1.025, 1.005, 0.975);
+      c *= mix(coolShad, warmHigh, smoothstep(0.18, 0.78, l));
       // S-curve around mid grey: deeper shadows, brighter mids, highlights roll off instead of clipping
       vec3 sc = c * c * (3.0 - 2.0 * c);
       c = mix(c, sc, clamp(contrast - 1.0, 0.0, 1.0));
@@ -122,27 +111,20 @@ export const GradeShader = {
             a = max(a, taper * (1.0 - edge / 0.36));
           }
         }
-        // Wet-lens edge droplets on Med/High during rain (High adds subtle UV refraction inside peripheral drops)
-        if (blurQuality > 0.5 && clearR > 0.42) {
-          vec2 cell = floor(vUv * vec2(24.0, 14.0));
-          vec2 cf = fract(vUv * vec2(24.0, 14.0)) - 0.5;
+        // Subtle wet-lens edge bokeh droplets on Med/High during rain
+        if (blurQuality > 0.5 && rr > 0.38) {
+          vec2 cell = floor(vUv * vec2(26.0, 15.0));
+          vec2 cf = fract(vUv * vec2(26.0, 15.0)) - 0.5;
           float rnd = h21(cell);
-          float dropLife = fract(time * (0.11 + rnd * 0.14) + rnd * 7.3);
-          vec2 jitter = (vec2(h21(cell + 1.7), h21(cell + 9.2)) - 0.5) * 0.42;
-          jitter.y -= dropLife * 0.26;
-          float rad = 0.095 + rnd * 0.095;
-          vec2 dvec = cf - jitter;
-          float dd = length(dvec);
-          float drop = smoothstep(rad, rad * 0.22, dd) * smoothstep(0.0, 0.14, dropLife) * (1.0 - smoothstep(0.66, 1.0, dropLife));
-          float edgeMask = smoothstep(0.42, 0.88, clearR) * step(0.66 - rain * 0.22, rnd);
-          float rim = smoothstep(rad * 0.92, rad * 0.42, dd) * smoothstep(rad * 0.14, rad * 0.56, dd);
-          if (blurQuality > 1.5 && drop * edgeMask > 0.02) {
-            vec2 refrUv = clamp(vUv - dvec * (0.045 * drop * edgeMask * rain), 0.001, 0.999);
-            vec3 refrCol = texture2D(tDiffuse, refrUv).rgb * tint;
-            c = mix(c, refrCol * 1.06, drop * edgeMask * rain * 0.65);
-          }
-          float dropLum = mix(0.28, 1.0, clamp(l * 2.2, 0.0, 1.0));
-          c += vec3(0.14, 0.17, 0.22) * (drop * 0.28 + rim * 0.78) * edgeMask * rain * dropLum;
+          float dropLife = fract(time * (0.12 + rnd * 0.14) + rnd * 7.3);
+          vec2 jitter = (vec2(h21(cell + 1.7), h21(cell + 9.2)) - 0.5) * 0.45;
+          jitter.y -= dropLife * 0.25;
+          float rad = 0.09 + rnd * 0.09;
+          float dd = length(cf - jitter);
+          float drop = smoothstep(rad, rad * 0.25, dd) * smoothstep(0.0, 0.15, dropLife) * (1.0 - smoothstep(0.65, 1.0, dropLife));
+          float edgeMask = smoothstep(0.38, 0.85, rr) * step(0.68 - rain * 0.22, rnd);
+          float rim = smoothstep(rad * 0.9, rad * 0.45, dd) * smoothstep(rad * 0.15, rad * 0.55, dd);
+          c += vec3(0.12, 0.15, 0.19) * (drop * 0.35 + rim * 0.85) * edgeMask * rain;
         }
         c = mix(c, vec3(0.80, 0.86, 0.94), a * 0.24 * rain);
       }
@@ -195,37 +177,34 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(mult), side: THREE.DoubleSide }));
       m.position.set(x, y, z); m.lookAt(0, 0, 0); src.add(m);
     };
-    // Multi-tier ring of vertical neon billboards + overhead street light ribbons so curved car paint, visors and puddles catch vibrant city streaks
+    // Multi-tier ring of neon signs + overhead street light ribbons so curved car paint, visors and puddles catch vibrant city streaks
     const hues = [0xff2bd6, 0x27f0ff, 0xffa21f, 0xff2bd6, 0x4a6bff, 0x27f0ff, 0xff4a6a, 0x36ffa8];
-    for (let k = 0; k < 22; k++) {
-      const a = (k - 4 + 0.22 * Math.sin(k * 2.4)) / 22 * Math.PI * 2, r = 12.5 + (k % 3), big = k % 5 === 0, tall = k % 4 === 1;
-      sign(hues[(k * 3) % hues.length], Math.cos(a) * r, (tall ? 5.2 : 2.1) + ((k * 5) % 7) * 0.85, Math.sin(a) * r, big ? 6.2 : tall ? 1.8 : 2.9 + (k % 4) * 0.5, big ? 4.0 : tall ? 7.2 : 1.6 + (k % 3) * 0.55, big ? 5.2 : 4.6);
+    for (let k = 0; k < 18; k++) {
+      const a = (k - 4 + 0.22 * Math.sin(k * 2.4)) / 18 * Math.PI * 2, r = 13 + (k % 3), big = k % 5 === 0;
+      sign(hues[(k * 3) % hues.length], Math.cos(a) * r, 2.0 + ((k * 5) % 7) * 0.95, Math.sin(a) * r, big ? 6.0 : 2.8 + (k % 4) * 0.55, big ? 3.8 : 1.5 + (k % 3) * 0.6);
     }
-    // Warm magenta/cyan horizon skyglow ring
-    const horN = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 3.6, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x3a1858, side: THREE.BackSide }));
-    horN.position.y = 0.8; src.add(horN);
     // Overhead sodium/cool-white gantry strips so car roofs and noses get crisp longitudinal specular lines
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2 + 0.35;
-      sign(k % 2 ? 0x9fd8ff : 0xff7ae6, Math.cos(a) * 9.5, 12.2, Math.sin(a) * 9.5, 10.5, 1.35, 2.7);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + 0.4;
+      sign(k % 2 ? 0x9fd8ff : 0xff7ae6, Math.cos(a) * 10, 12.5, Math.sin(a) * 10, 10, 1.4, 2.4);
     }
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x2a144d, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x2d1852, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
     const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x160c24, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
-    return pmrem.fromScene(src, 0.022).texture;
+    return pmrem.fromScene(src, 0.025).texture;
   } else if (kind === 'night') {
     // Floodlit night circuit: deep indigo zenith, warm-amber horizon bounce, crisp stadium floodlight banks
     const src = new THREE.Scene(); src.background = new THREE.Color(0x060916);
-    for (let k = 0; k < 10; k++) {
-      const a = k / 10 * Math.PI * 2;
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2;
       const warm = k % 2 === 0;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.3), new THREE.MeshBasicMaterial({ color: warm ? new THREE.Color(4.2, 3.4, 2.3) : new THREE.Color(2.5, 2.8, 3.9), side: THREE.DoubleSide }));
-      m.position.set(Math.cos(a) * 14, 6.2 + (k % 3) * 2.2, Math.sin(a) * 14); m.lookAt(0, 0, 0); src.add(m);
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.4), new THREE.MeshBasicMaterial({ color: warm ? new THREE.Color(3.8, 3.3, 2.5) : new THREE.Color(2.4, 2.7, 3.6), side: THREE.DoubleSide }));
+      m.position.set(Math.cos(a) * 14, 6.5 + (k % 2) * 2.5, Math.sin(a) * 14); m.lookAt(0, 0, 0); src.add(m);
     }
-    const hor = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x2d244c, side: THREE.BackSide }));
+    const hor = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x262044, side: THREE.BackSide }));
     hor.position.y = 1.2; src.add(hor);
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x141e42, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
-    const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x1d140c, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
-    return pmrem.fromScene(src, 0.022).texture;
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x162044, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
+    const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x18120c, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
+    return pmrem.fromScene(src, 0.025).texture;
   } else if (kind === 'sky') {
     // Outdoor probe built from the theme's own sky: zenith / horizon colours, cloud masses (cover and colour follow the weather),
     // Mie sun halo, crisp horizon sheen, and ground bounce. Without a spec it is a clear summer sky (car editor preview).
@@ -240,19 +219,16 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
         void main(){
           vec3 d = normalize(vP); float y = d.y, yu = max(y, 0.0);
           vec3 c = mix(bot, top, pow(yu, 0.42));
-          // Crisp bright horizon band + subtle dark treeline/horizon silhouette gives curved paint & visors clear sky-vs-ground contrast
-          float hBand = exp(-abs(y - 0.03) * 16.0) * 0.26;
+          // Crisp bright horizon band makes curved car paint and visors read immediately as glossy outdoor reflections
+          float hBand = exp(-abs(y) * 14.0) * 0.22;
           c += bot * hBand;
-          float ridge = 0.018 + 0.018 * sin(atan(d.z, d.x) * 5.0 + 1.1) + 0.010 * sin(atan(d.z, d.x) * 13.0);
-          float sil = smoothstep(ridge + 0.02, ridge - 0.01, y) * step(0.0, y);
-          c = mix(c, mix(gnd * 0.72, bot * 0.52, 0.45), sil * 0.75);
           vec2 q = d.xz / (yu + 0.25) * 1.6;
           float n = 0.5 + 0.28 * sin(q.x * 1.7 + 1.3) * sin(q.y * 1.3 + 0.7) + 0.22 * sin(q.x * 2.9 - q.y * 2.3 + 2.1);
           float lo = 0.92 - cover - 0.5 * smoothstep(0.82, 0.95, cover), den = smoothstep(lo, lo + 0.3, n) * smoothstep(0.0, 0.2, y);
           c = mix(c, cloudCol, den);
-          if (y <= 0.0) c = mix(gnd * 0.38, gnd * 0.95, smoothstep(-0.45, 0.0, y));
+          if (y <= 0.0) c = mix(gnd * 0.42, gnd, smoothstep(-0.5, 0.0, y));
           float sd = max(dot(d, sunDir), 0.0);
-          c += sunCol * (pow(sd, 14.0) * 0.32 + smoothstep(0.985, 0.997, sd) * 1.8) * (1.0 - den * 0.85);
+          c += sunCol * (pow(sd, 16.0) * 0.28 + smoothstep(0.985, 0.997, sd) * 1.6) * (1.0 - den * 0.85);
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
@@ -276,7 +252,7 @@ export class PostFx {
     this.w = 1; this.h = 1; this.dpr = 1;
     this.ao = null; this.bloom = null; this.grade = null; this.aaPass = null;
     this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0, boost: 0, turnVel: 0, blurQuality: 2, sunX: 0.5, sunY: 0.5, sunVis: 0, sunCol: [1, 0.85, 0.65] };
-    this.mood = { exposure: 1, bloom: 1, aoBlend: 0.6, contrast: 1.12, sat: 1.1, vignette: 0.18, threshold: 1, shadTint: [0.96, 0.985, 1.03], highTint: [1.025, 1.005, 0.975] };
+    this.mood = { exposure: 1, bloom: 1, aoBlend: 0.6, contrast: 1.12, sat: 1.1, vignette: 0.18, threshold: 1 };
     this.pmrem = new THREE.PMREMGenerator(renderer); this.envs = {};
   }
   /**
@@ -357,12 +333,12 @@ export class PostFx {
       this.setMood(this.mood);
     }
   }
-  /** Tune GTAO sampling & denoiser quality: Full (High) gets 16-sample crisp contact AO; Half (Medium) stays fast at 12 samples. */
+  /** Tune GTAO sampling & denoiser quality: Full (High) gets 16-sample crisp contact AO with main's radius/falloff; Half (Medium) stays fast at 12 samples. */
   _tuneAo(ao) {
     if (!this.ao) return;
     if (ao === 'full') {
-      this.ao.updateGtaoMaterial({ radius: 0.86, distanceExponent: 1.55, thickness: 1.15, scale: 1, samples: 16, distanceFallOff: 0.45, screenSpaceRadius: false });
-      this.ao.updatePdMaterial({ lumaPhi: 8, depthPhi: 1.7, normalPhi: 2.6, radius: 5, rings: 3, samples: 16 });
+      this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 16, distanceFallOff: 0.5, screenSpaceRadius: false });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 16 });
     } else {
       this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
       this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
@@ -399,15 +375,7 @@ export class PostFx {
     this.renderer.toneMappingExposure = M.exposure;
     if (this.bloom && this.preset?.bloom) { this.bloom.strength = this.preset.bloom.strength * M.bloom; this.bloom.enabled = this.bloom.strength >= (this.preset.bloomMin ?? 0); this.bloom.threshold = this.preset.bloom.threshold * (M.threshold ?? 1) / Math.max(0.05, M.exposure); }
     if (this.ao) this.ao.blendIntensity = M.aoBlend;
-    if (this.grade) {
-      const U = this.grade.uniforms;
-      U.contrast.value = M.contrast;
-      U.vignette.value = M.vignette;
-      const st = M.shadTint || [0.96, 0.985, 1.03];
-      const ht = M.highTint || [1.025, 1.005, 0.975];
-      U.shadTint.value.set(st[0], st[1], st[2]);
-      U.highTint.value.set(ht[0], ht[1], ht[2]);
-    }
+    if (this.grade) { const U = this.grade.uniforms; U.contrast.value = M.contrast; U.vignette.value = M.vignette; }
   }
   render(dt) {
     const U = this.grade.uniforms, f = this.fx;

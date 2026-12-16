@@ -147,7 +147,7 @@ export const CAPITAL_STYLE = {
   pit: { wall: 0xece6d8, plinth: 0xb4aa96, upper: 0xf8f5ec, roof: 0x6ea08c, fascia: 0x24406c, accent: 0xd8628c, door: 0x2c3a54, trim: 0xd8cca8, awning: 0x24406c, canopy: 0xe9e2d2, crenel: false, snow: false, neon: false, glow: 0 },
   scenery: capitalScenery,
   fx: { sat: 1.0, tint: [1.01, 1.0, 1.01] },
-  mood: { exposure: 0.9, bloom: 0.4, env: 0.24, contrast: 1.4, sat: 1.18, shadTint: [0.96, 0.98, 1.035], highTint: [1.03, 0.995, 0.995] },
+  mood: { exposure: 0.9, bloom: 0.4, env: 0.24, contrast: 1.4, sat: 1.18 },
 };
 
 export function createCapital() { return createCircuitDay(CAPITAL_STYLE); }

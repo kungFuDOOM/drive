@@ -280,54 +280,6 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
 }
 
 /**
- * High-only height-attenuated fog + directional Mie sun in-scattering (aerial perspective).
- * Chains cleanly onto any standard/worldDetail material. When `uAtmo.high.value < 0.5` (Low/Med), standard fog runs unchanged.
- */
-export function applyAtmosphere(mat, uAtmo) {
-  const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
-  mat.onBeforeCompile = (sh, r) => {
-    prev?.call(mat, sh, r);
-    sh.uniforms.uAtmoHigh = uAtmo.high;
-    sh.uniforms.uAtmoSunDir = uAtmo.sunDir;
-    sh.uniforms.uAtmoSunCol = uAtmo.sunCol;
-    sh.uniforms.uAtmoBaseY = uAtmo.baseY;
-    sh.uniforms.uAtmoHaze = uAtmo.haze;
-    const hasWDet = sh.vertexShader.includes('vWDet');
-    if (!hasWDet) {
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vAtmoW;')
-        .replace('#include <project_vertex>', `#include <project_vertex>
-        #ifdef USE_INSTANCING
-          vAtmoW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
-        #else
-          vAtmoW = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        #endif`);
-    }
-    const wVar = hasWDet ? 'vWDet' : 'vAtmoW';
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\n${hasWDet ? '' : 'varying vec3 vAtmoW;\n'}uniform float uAtmoHigh, uAtmoBaseY, uAtmoHaze; uniform vec3 uAtmoSunDir, uAtmoSunCol;`)
-      .replace('#include <fog_fragment>', `
-        #ifdef USE_FOG
-          float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
-          vec3 finalFogCol = fogColor;
-          if (uAtmoHigh > 0.5) {
-            // Subtle valley height mist past fogNear*0.72 + warm directional Mie sun in-scattering into distant haze
-            float alt = max(0.0, ${wVar}.y - uAtmoBaseY);
-            float valley = exp(-alt * 0.032) * smoothstep(fogNear * 0.68, fogFar * 0.82, vFogDepth) * uAtmoHaze;
-            fogFactor = clamp(fogFactor + valley * (1.0 - fogFactor) * 0.34, 0.0, 1.0);
-            vec3 viewDirW = normalize(${wVar} - cameraPosition);
-            float sunScatter = pow(max(dot(viewDirW, uAtmoSunDir), 0.0), 5.0);
-            finalFogCol = mix(fogColor, fogColor * 0.65 + uAtmoSunCol * 0.42, sunScatter * 0.55);
-          }
-          gl_FragColor.rgb = mix( gl_FragColor.rgb, finalFogCol, fogFactor );
-        #endif`);
-  };
-  mat.customProgramCacheKey = () => (prevKey ? prevKey.call(mat) : '') + '_atmoH';
-  return mat;
-}
-
-
-/**
  * Race-track asphalt. The geometry carries `aRoad` = (lateral offset d, path distance s, racing-line offset, braking 0..1) and
  * `aRoad2` = (half width, cornering load 0..1), so the surface is built from what actually happens on it instead of a repeating tile:
  * aggregate grain + blotches + resurfaced sections (world-space noise), streaks stretched along the direction of travel, a rubbered
@@ -339,23 +291,22 @@ export function applyAtmosphere(mat, uAtmo) {
  * uniform grey sheen. No screen-space reflections. 8 texture taps (6 on Low).
  */
 export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt = 0.3, bump = 0.5 } = {}) {
-  const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 }, uHigh = { value: 1 }, uNeon = { value: 0 };
+  const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 }, uHigh = { value: 1 };
   const uCarReflPos = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -1000, 0, 0)) };
   const uCarReflCol = { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 0.15, 0.1)) };
   mat.userData.uWet = uWet;
   mat.userData.uTime = uTime;
   mat.userData.uRain = uRain;
   mat.userData.uHigh = uHigh;
-  mat.userData.uNeon = uNeon;
   mat.userData.uCarReflPos = uCarReflPos;
   mat.userData.uCarReflCol = uCarReflCol;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.tDetail = { value: tex }; sh.uniforms.uWet = uWet; sh.uniforms.uTime = uTime; sh.uniforms.uRain = uRain;
-    sh.uniforms.uHigh = uHigh; sh.uniforms.uNeon = uNeon;
+    sh.uniforms.uHigh = uHigh;
     sh.uniforms.uCarReflPos = uCarReflPos; sh.uniforms.uCarReflCol = uCarReflCol;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; attribute vec4 aRoad; attribute vec2 aRoad2; varying vec4 vRoad; varying vec2 vRoad2;')
       .replace('#include <project_vertex>', WPOS_CHUNK + '\nvRoad = aRoad; vRoad2 = aRoad2;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet, uTime, uRain, uHigh, uNeon; uniform vec4 uCarReflPos[6]; uniform vec3 uCarReflCol[6];')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet, uTime, uRain, uHigh; uniform vec4 uCarReflPos[6]; uniform vec3 uCarReflCol[6];')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 wq = vWDet.xz;
         float rd = vRoad.x, rs = vRoad.y, rHalf = vRoad2.x, rLoad = vRoad2.y, rBrake = vRoad.w;
@@ -384,12 +335,10 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
         // standing water: dips (coarse / blotch noise), the drained edges and off the racing line (the line dries first)
         float pudH = dC * 0.4 + dM * 0.48 + dF * 0.12 + smoothstep(rHalf - 3.0, rHalf, abs(rd)) * 0.14 - lane * 0.12;
         float pud = smoothstep(0.78 - uWet * 0.13, 0.9 - uWet * 0.13, pudH) * smoothstep(0.05, 0.4, uWet);
-        // High: capillary damp halo soaking into tarmac just outside every standing puddle
-        float dampRim = uHigh > 0.5 ? smoothstep(0.66 - uWet * 0.13, 0.80 - uWet * 0.13, pudH) * (1.0 - pud) * smoothstep(0.05, 0.35, uWet) : 0.0;
-        diffuseColor.rgb *= 1.0 - pud * 0.54 - dampRim * 0.20;`)
+        diffuseColor.rgb *= 1.0 - pud * 0.52;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.24 + edge * 0.05 - chip * 0.28 + pit * 0.08 - dampRim * 0.18, 0.04, 1.0);
-        roughnessFactor = mix(roughnessFactor, 0.038, pud);`)
+        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.24 + edge * 0.05 - chip * 0.28 + pit * 0.08, 0.04, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.045, pud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef ROAD_BUMP
         {
@@ -397,7 +346,7 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
           vec2 nPert = vec2(dF - bR, dF - bU) * ${bump.toFixed(3)} * (1.0 - rub * 0.6) * (1.0 - pud);
           // Animated raindrop ripple rings across standing puddles (fades cleanly with distance so zero shimmer)
           if (pud > 0.05 && uRain > 0.03) {
-            float ripFade = (1.0 - smoothstep(22.0, 68.0, length(vViewPosition))) * pud * uRain;
+            float ripFade = (1.0 - smoothstep(22.0, 62.0, length(vViewPosition))) * pud * uRain;
             if (ripFade > 0.01) {
               vec2 rc = wq * 1.35;
               vec2 ci = floor(rc), cf = fract(rc) - 0.5;
@@ -406,8 +355,8 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
               vec2 rv = cf - (vec2(ch, fract(ch * 13.7)) - 0.5) * 0.45;
               float rd2 = length(rv);
               float ring = sin((rd2 - ph * 0.46) * 42.0) * exp(-abs(rd2 - ph * 0.46) * 14.0) * (1.0 - ph);
-              nPert += normalize(rv + vec2(1e-4)) * ring * 0.19 * ripFade;
-              // High: second staggered finer ripple octave + gentle wind shimmer across larger puddles
+              nPert += normalize(rv + vec2(1e-4)) * ring * 0.24 * ripFade;
+              // High: second staggered finer ripple octave across standing puddles
               if (uHigh > 0.5) {
                 vec2 rc2 = wq * 2.15 + vec2(3.7, 8.1);
                 vec2 ci2 = floor(rc2), cf2 = fract(rc2) - 0.5;
@@ -429,11 +378,10 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
           // Grazing Fresnel boost: standing water mirrors the sky/neon vividly, dry polished rubber catches low-angle sun sheen
           float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           float fres = pow(1.0 - nv, 3.0);
-          float drySparkle = uHigh > 0.5 ? chip * (1.0 - uWet) * fres * 0.28 : 0.0;
-          radiance *= 1.0 + pud * (0.58 + 0.85 * fres) + rub * fres * 0.20 + drySparkle;
-          if (uHigh > 0.5) {
-            // High-only local wet-road & puddle mirror reflections of nearby cars' brake/rain lights & neon city strips
-            float wetRefl = clamp(uWet * 0.55 + pud * 0.95 + uNeon * 0.35, 0.0, 1.25);
+          radiance *= 1.0 + pud * (0.48 + 0.65 * fres) + rub * fres * 0.18;
+          if (uHigh > 0.5 && uWet > 0.05) {
+            // High-only local wet-road & puddle mirror reflections of nearby cars' brake/rain lights
+            float wetRefl = clamp(uWet * 0.55 + pud * 0.95, 0.0, 1.0);
             if (wetRefl > 0.05) {
               vec2 toCamXZ = cameraPosition.xz - vWDet.xz;
               float camLen = max(0.5, length(toCamXZ));
@@ -451,15 +399,6 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
                 float d2 = (across * across) / 2.2 + (along * along) / (3.8 * stretch * stretch);
                 float glow = exp(-d2) * cp.w * smoothstep(-3.0, 1.5, along);
                 dynRefl += uCarReflCol[k] * glow;
-              }
-              if (uNeon > 0.5) {
-                // Shimmering coloured city neon sign reflections along wet/oily Lampwick street asphalt
-                float band = sin(rs * 0.11 + rd * 0.15) * 0.5 + 0.5;
-                float band2 = sin(rs * 0.17 - rd * 0.22 + 1.8) * 0.5 + 0.5;
-                vec3 nCol = mix(vec3(1.0, 0.16, 0.82), vec3(0.14, 0.92, 1.0), band);
-                nCol = mix(nCol, vec3(1.0, 0.65, 0.15), pow(band2, 3.0) * 0.55);
-                float nMask = (0.14 + 0.52 * pud + 0.22 * uWet) * (0.35 + 0.65 * fres) * (0.65 + 0.35 * dM);
-                dynRefl += nCol * nMask * 0.38;
               }
               radiance += dynRefl * (0.28 + 0.72 * wetRefl) * (0.45 + 0.55 * fres);
             }

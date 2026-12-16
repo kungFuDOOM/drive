@@ -11,7 +11,7 @@ import { volcanoHorizon } from './fiestaScenery.js';
 import { kit } from './sceneryKit.js';
 import { broadleaf, conifer, palm, shrub, cactus, tuft, farTree, leafAtlas, cardSided } from './foliage.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, applyAtmosphere, detailTexture, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
+import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, detailTexture, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
 
 /** Look of the environment. Other themes (desertNight.js, coastal.js) pass overrides; everything else is shared. */
 export const DAY_STYLE = {
@@ -58,7 +58,7 @@ export const DAY_STYLE = {
   // render mood: filmic exposure, bloom multiplier, env-map strength/kind, asphalt roughness (dry) + env sheen, AO strength,
   // display grade (contrast S-curve amount, saturation, vignette). Exposure keeps lit white surfaces below the bloom threshold.
   // env is the scene-wide (world material) fill; car paint and wheels take the same map at their own envMapIntensity (cars.js).
-  mood: { exposure: 0.97, bloom: 0.5, env: 0.2, envKind: 'sky', asphalt: 0.8, asphaltEnv: 0.25, ao: 0.6, contrast: 1.44, sat: 1.32, vignette: 0.2, shadTint: [0.955, 0.985, 1.035], highTint: [1.03, 1.005, 0.965] },
+  mood: { exposure: 0.97, bloom: 0.5, env: 0.2, envKind: 'sky', asphalt: 0.8, asphaltEnv: 0.25, ao: 0.6, contrast: 1.44, sat: 1.32, vignette: 0.2 },
 };
 const mergeStyle = (base, o = {}) => {
   const out = { ...base };
@@ -212,16 +212,9 @@ export function createCircuitDay(styleOverrides) {
   // in a warm green, only when the camera looks toward the sun (backlit crowns get a glowing rim, front-lit ones are unchanged).
   // uLeafTrans = sun colour x intensity x strength / pi (same units as three's Lambert direct term), updated by setWeather.
   const uLeafSun = { value: new THREE.Vector3(0, 1, 0) }, uLeafTrans = { value: new THREE.Color(0) };
-  // Shared GPU wind, crowd & High-only height-fog/atmosphere uniforms (0 extra draw calls, 0 CPU loops; disabled on Low/Med)
+  // Shared GPU wind & crowd animation uniforms (0 extra draw calls, 0 CPU loops; disabled on Low preset)
   const uWindTime = { value: 0 }, uWindAmt = { value: 1 };
   const uCrowdTime = { value: 0 }, uCrowdAmp = { value: 1 }, uCrowdFocus = { value: new THREE.Vector3(0, -1000, 0) };
-  const uAtmo = {
-    high: { value: 1 },
-    sunDir: { value: new THREE.Vector3(0, 1, 0) },
-    sunCol: { value: new THREE.Color(0xffe6c0) },
-    baseY: { value: 0 },
-    haze: { value: 0.45 },
-  };
   const uSeaTime = { value: 0 }, uSeaHigh = { value: 1 };
   const syncWindAmt = () => {
     const base = quality === 0 ? 0 : quality === 1 ? 0.62 : 1.0;
@@ -337,10 +330,6 @@ export function createCircuitDay(styleOverrides) {
     uLeafSun.value.copy(sun.userData.dir);
     uLeafTrans.value.copy(sun.color).multiplyScalar(S.night ? 0 : sun.intensity * 0.7 / Math.PI);
     uLeafTrans.value.r *= 1.0; uLeafTrans.value.g *= 1.06; uLeafTrans.value.b *= 0.55;
-    uAtmo.sunDir.value.copy(sun.userData.dir);
-    if (S.night) uAtmo.sunCol.value.copy(sun.color).multiplyScalar(0.32);
-    else uAtmo.sunCol.value.copy(sun.color).multiplyScalar(0.95);
-    uAtmo.haze.value = S.night ? 0.35 : (0.45 + visRain * 0.45);
   };
   const addMesh = (b, mat, name, cast = false, recv = true) => {
     const m = new THREE.Mesh(keep(b.geometry()), mat); m.name = name; m.matrixAutoUpdate = false; m.updateMatrix();
@@ -430,42 +419,35 @@ export function createCircuitDay(styleOverrides) {
     group.add(hemi, sun, sun.target);
     setLeafTrans();
 
-    // Track base elevation for High-only valley height fog
-    let minY = 1e9;
-    for (let i = 0; i < N; i++) if (T.py[i] < minY) minY = T.py[i];
-    uAtmo.baseY.value = Number.isFinite(minY) ? minY : 0;
-
-    // materials (applyAtmosphere adds High-only height fog + Mie sun scatter; zero extra cost on Low/Med)
-    const atmo = (m) => applyAtmosphere(m, uAtmo);
-    mats.asphalt = keep(atmo(roadSurface(std({ vertexColors: true, side: THREE.DoubleSide, roughness: S.mood.asphalt }), S.road)));
-    mats.asphalt.userData.uNeon.value = S.neon ? 1 : 0;
+    // materials
+    mats.asphalt = keep(roadSurface(std({ vertexColors: true, side: THREE.DoubleSide, roughness: S.mood.asphalt }), S.road));
     const GP = S.ground;
     const terrOpts = { fine: 0.2, fineScale: 5.3, mid: 0.2, midScale: 13, coarse: 0.16, coarseScale: 83, bump: 0.3, patch: GP.patch, patchAmt: GP.patchAmt ?? 0, patch2: GP.patch2, patch2Amt: GP.patch2Amt ?? 0, slope: GP.slope || null, strata: GP.strata || null, grid: GP.grid || null };
-    mats.terrain = keep(atmo(worldDetail(lit(), terrOpts)));
+    mats.terrain = keep(worldDetail(lit(), terrOpts));
     // verges: the terrain look plus mown stripes parallel to the track (grass only: snow, sand and paving stay plain)
-    mats.verge = keep(atmo(worldDetail(lit(), { ...terrOpts, mow: { w: 3.6, amt: 0.1, near: 25, lush: 0.6, dry: 0.35 } })));
+    mats.verge = keep(worldDetail(lit(), { ...terrOpts, mow: { w: 3.6, amt: 0.1, near: 25, lush: 0.6, dry: 0.35 } }));
     // built surfaces (barriers, stands, buildings): faint weathering that also runs down vertical faces
-    mats.deco = keep(atmo(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true })));
+    mats.deco = keep(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true }));
     // building walls: same weathering plus world-space masonry / cladding courses; glazing reflects the sky; night windows glow (<= 1.0, no bloom halo)
     // barriers + props: per-vertex surfaces (aSurf, see Builder): painted concrete with faint stains, Armco and steel that reflect the sky
-    mats.walls = keep(atmo(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true, surf: true })));
-    mats.facade = keep(atmo(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true, courses: S.facade, surf: true })));
+    mats.walls = keep(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true, surf: true }));
+    mats.facade = keep(worldDetail(lit(), { fine: 0.07, fineScale: 3.1, mid: 0.1, midScale: 7.3, coarse: 0.07, coarseScale: 31, vertical: true, courses: S.facade, surf: true }));
     // glazing: smooth, own env map (applyMood) so it really mirrors the sky instead of taking the low scene-wide fill
     mats.glass = keep(std({ color: 0x5a6672, roughness: 0.1, metalness: 0.8, envMapIntensity: 1.0 })); // coated glazing: a tinted sky mirror
     if (S.night) mats.glow = keep(new THREE.MeshBasicMaterial({ vertexColors: true }));
     mats.fence = keep(std({ map: fenceTexture(), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.5, color: S.night ? 0xb8bcc8 : 0x9aa0a8 }));
-    mats.pit = keep(atmo(worldDetail(std({ vertexColors: true, side: THREE.DoubleSide, roughness: S.mood.asphalt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { fine: 0.16, fineScale: 2.3, mid: 0.14, midScale: 5.7, coarse: 0.12, coarseScale: 41, rough: 0.08, patch: [0.38, 0.38, 0.39], patchAmt: 0.5 })));
+    mats.pit = keep(worldDetail(std({ vertexColors: true, side: THREE.DoubleSide, roughness: S.mood.asphalt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { fine: 0.16, fineScale: 2.3, mid: 0.14, midScale: 5.7, coarse: 0.12, coarseScale: 41, rough: 0.08, patch: [0.38, 0.38, 0.39], patchAmt: 0.5 }));
     mats.decal = keep(worldDetail(lit({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { fine: 0.12, fineScale: 2.1, mid: 0.12, midScale: 4, coarse: 0, coarseScale: 50 })); // painted lines: worn, grainy paint
     // kerbs: painted concrete, glossier than the asphalt with tactile bevelled rib normal modulation
-    mats.kerb = keep(atmo(worldDetail(lit({ roughness: 0.58, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { fine: 0.1, fineScale: 1.7, mid: 0.1, midScale: 3.3, coarse: 0.05, coarseScale: 29, rough: 0.08, kerbRib: true })));
+    mats.kerb = keep(worldDetail(lit({ roughness: 0.58, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { fine: 0.1, fineScale: 1.7, mid: 0.1, midScale: 3.3, coarse: 0.05, coarseScale: 29, rough: 0.08, kerbRib: true }));
     mats.decal2 = keep(lit({ polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 })); // painted over other markings: own depth layer
-    mats.gravel = keep(atmo(worldDetail(lit({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { fine: 0.36, fineScale: 1.5, mid: 0.16, midScale: 1.9, coarse: 0.1, coarseScale: 23, bump: 0.45 }))); // fine grain + per-stone tone, raked patches
+    mats.gravel = keep(worldDetail(lit({ polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), { fine: 0.36, fineScale: 1.5, mid: 0.16, midScale: 1.9, coarse: 0.1, coarseScale: 23, bump: 0.45 })); // fine grain + per-stone tone, raked patches
     mats.tire = keep(std({ roughness: 0.92 })); // matte rubber (the instance colours are the painted white / red bands)
     mats.ao = keep(new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.26, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6, side: THREE.DoubleSide, forceSinglePass: true })); // single pass: three's two-sided transparent path sets needsUpdate twice per object per frame (full program lookup); black flat decals look identical
     mats.aoInst = keep(mats.ao.clone()); // InstancedMesh variant: sharing one material between instanced and plain meshes re-resolves the program on every switch
-    mats.foliage = keep(atmo(windSway(worldDetail(std({ vertexColors: true, roughness: 0.82 }), { fine: 0.22, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.1, coarseScale: 37, vertical: true }), { amp: 0.10, h0: 1.2, h1: 6.8, freq: 1.55, tag: 'core' })));
-    mats.trunk = keep(atmo(worldDetail(std({ color: 0x6a4426, vertexColors: true }), { fine: 0.25, fineScale: 0.9, mid: 0.15, midScale: 3, coarse: 0, vertical: true })));
-    mats.leaf = keep(atmo(windSway(leafTranslucency(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.38, roughness: 0.8 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true }), LEAF_BUMP)), { amp: 0.16, h0: 1.4, h1: 7.5, freq: 1.55, tag: 'leaf' })));
+    mats.foliage = keep(windSway(worldDetail(std({ vertexColors: true, roughness: 0.82 }), { fine: 0.22, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.1, coarseScale: 37, vertical: true }), { amp: 0.10, h0: 1.2, h1: 6.8, freq: 1.55, tag: 'core' }));
+    mats.trunk = keep(worldDetail(std({ color: 0x6a4426, vertexColors: true }), { fine: 0.25, fineScale: 0.9, mid: 0.15, midScale: 3, coarse: 0, vertical: true }));
+    mats.leaf = keep(windSway(leafTranslucency(cardSided(worldDetail(std({ vertexColors: true, map: leafAtlas(), alphaTest: 0.38, roughness: 0.8 }), { fine: 0.18, fineScale: 4.7, mid: 0.2, midScale: 9.1, coarse: 0.12, coarseScale: 37, vertical: true }), LEAF_BUMP)), { amp: 0.16, h0: 1.4, h1: 7.5, freq: 1.55, tag: 'leaf' }));
     if (S.trees === 'alpine') mats.leafSnow = keep(windSway(cardSided(std({ color: 0xf2f6fb, map: leafAtlas(), alphaTest: 0.38, roughness: 0.85 }), 0.4), { amp: 0.11, h0: 1.4, h1: 7.5, freq: 1.35, tag: 'snow' }));
     group.userData.wind = { time: uWindTime, amt: uWindAmt };
     group.userData.crowdAnim = { time: uCrowdTime, amp: uCrowdAmp, focus: uCrowdFocus };
@@ -478,22 +460,20 @@ export function createCircuitDay(styleOverrides) {
       aoB.quad(v(-hw, -hl), v(hw, -hl), v(hw, hl), v(-hw, hl), 0x000000);
     };
 
-    // ---- sky dome + procedural cloud layer (one draw, no transparency; High adds 4th octave + wispy cirrus + night skyglow) ----
+    // ---- sky dome + procedural cloud layer (one draw, no transparency; High adds 4th cloud octave for finer edges) ----
     const skyMat = keep(new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
         top: { value: new THREE.Color(S.sky.top) }, bot: { value: new THREE.Color(S.sky.bot) }, sunDir: { value: sun.userData.dir.clone() }, sunAmt: { value: S.sky.sunGlow },
         cAmt: { value: S.clouds ? 1 : 0 }, cCover: { value: S.cloudCover ?? 0.42 }, cCol: { value: new THREE.Color().setScalar(S.cloudTint ?? 0.92) },
         cOct: { value: quality === 0 ? 1 : quality >= 2 ? 4 : 3 }, cTime: { value: 0 }, cRain: { value: 0 }, cSeed: { value: ((tr.seed ?? 7) * 0.618) % 1 * 40 },
-        uHigh: { value: quality >= 2 ? 1 : 0 }, uNightGlow: { value: S.neon ? 2 : S.night ? 1 : 0 },
       },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       // Rayleigh-style gradient: deep zenith -> bright, slightly desaturated horizon band (= the fog colour, so terrain melts into it),
       // a little darker opposite the sun; warm Mie glow around the sun; HDR sun disc (the only thing here that blooms).
-      // Clouds: 1..4 octave value noise on a plane projection, shaded darker on the side away from the sun, plus wispy cirrus on High.
+      // Clouds: 1..4 octave value noise on a plane projection, shaded darker on the side away from the sun, fading into the horizon haze.
       fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform float sunAmt;
         uniform float cAmt; uniform float cCover; uniform vec3 cCol; uniform float cOct; uniform float cTime; uniform float cRain; uniform float cSeed;
-        uniform float uHigh, uNightGlow;
         varying vec3 vD;
         float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -517,28 +497,9 @@ export function createCircuitDay(styleOverrides) {
           c = mix(bot, c, smoothstep(0.0, 0.12, yu));         // ... but the band itself stays the fog colour
           c = mix(c, bot * 0.82, smoothstep(0.0, -0.25, y));  // below the horizon (seen from the menus / hills)
           vec3 mie = vec3(1.0, 0.82, 0.58);
-          c += mie * (pow(s, 6.0) * 0.11 + pow(s, 36.0) * 0.18 + pow(s, 360.0) * 0.44) * sunAmt * (1.0 - cRain);
-          // High-only subtle night skyglow (neon magenta/cyan urban dome or warm desert twilight band)
-          if (uHigh > 0.5 && uNightGlow > 0.5 && y > -0.02) {
-            float glowBand = exp(-yu * 6.5) * smoothstep(-0.02, 0.06, y);
-            float ang = atan(d.z, d.x);
-            if (uNightGlow > 1.5) {
-              vec3 nGlow = mix(vec3(0.24, 0.05, 0.30), vec3(0.05, 0.22, 0.34), 0.5 + 0.5 * sin(ang * 3.0 + 0.8));
-              c += nGlow * glowBand * 0.52 * (1.0 - cRain * 0.35);
-            } else {
-              c += vec3(0.14, 0.09, 0.22) * glowBand * (0.4 + 0.6 * az) * 0.55;
-            }
-          }
+          c += mie * (pow(s, 6.0) * 0.1 + pow(s, 40.0) * 0.16 + pow(s, 400.0) * 0.4) * sunAmt * (1.0 - cRain);
           float occ = 0.0;
           if (cAmt > 0.0 && y > 0.015) {
-            // High-only high-altitude wispy cirrus veil above the cumulus deck
-            if (uHigh > 0.5 && cRain < 0.75) {
-              vec2 cq = d.xz / (y + 0.14) * vec2(0.55, 1.35) + vec2(cSeed * 0.7, cSeed * 1.1) + vec2(0.003, 0.0012) * cTime;
-              float cn = vn(cq * 2.1) * 0.6 + vn(cq * 5.2 + vec2(3.1, 1.7)) * 0.4;
-              float cirrus = smoothstep(0.58, 0.86, cn) * smoothstep(0.04, 0.32, y) * (1.0 - cRain * 1.2) * 0.24;
-              vec3 ciCol = mix(cCol * 0.96, cCol + mie * 0.22 * sunAmt, pow(s, 3.0));
-              c = mix(c, ciCol, cirrus);
-            }
             vec2 q = d.xz / (y + 0.06) * 1.25 + vec2(cSeed, cSeed * 0.37) + vec2(0.006, 0.0025) * cTime;
             float cover = mix(cCover, 0.95, cRain);
             float n = fbm(q, cOct);
@@ -549,12 +510,12 @@ export function createCircuitDay(styleOverrides) {
               float lit;
               if (cOct > 1.5) {
                 float n2 = fbm(q + sh * 0.16, cOct - 1.0);      // denser toward the sun -> this side is in the cloud's own shadow
-                lit = clamp(0.66 + (n - n2) * 5.2, 0.0, 1.0);
+                lit = clamp(0.66 + (n - n2) * 5.0, 0.0, 1.0);
               } else lit = 0.85 - 0.3 * den;
-              lit *= 1.0 - 0.26 * smoothstep(0.4, 1.0, den) * smoothstep(lo + 0.1, lo + 0.35, n);   // thick cores are greyer
-              vec3 base = mix(vec3(0.40, 0.45, 0.57), vec3(0.62, 0.65, 0.7), cRain) * cCol;
-              vec3 cc = mix(base, cCol * (1.0 + 0.06 * uHigh), lit);
-              cc += mie * (pow(s, 8.0) * 0.38 + uHigh * pow(s, 24.0) * 0.25) * (1.0 - den * 0.85) * sunAmt;  // silver lining on thin edges near the sun
+              lit *= 1.0 - 0.25 * smoothstep(0.4, 1.0, den) * smoothstep(lo + 0.1, lo + 0.35, n);   // thick cores are greyer
+              vec3 base = mix(vec3(0.42, 0.46, 0.56), vec3(0.62, 0.65, 0.7), cRain) * cCol;
+              vec3 cc = mix(base, cCol, lit);
+              cc += mie * pow(s, 8.0) * 0.35 * (1.0 - den) * sunAmt;  // silver lining on thin edges near the sun
               cc = mix(bot, cc, smoothstep(0.02, 0.45, y) * 0.55 + 0.45); // aerial perspective: distant clouds take the band colour
               c = mix(c, cc, den); occ = den;
             }
@@ -2188,10 +2149,10 @@ export function createCircuitDay(styleOverrides) {
       // (nearer relief comes from the terrain itself: see `hills` in terrainAt)
     }
 
-    // ---- sea (coastal): animated ocean water shader with scrolling wave normals, Fresnel depth shift, and sparkling sun glints ----
+    // ---- sea (coastal): animated ocean water shader with scrolling wave normals (preserves main's exact sea colour & env intensity) ----
     if (S.sea) {
       S.sea.color = new THREE.Color(S.sea.water);
-      const seaMat = keep(std({ color: S.sea.color, roughness: 0.14, metalness: 0.16, envMapIntensity: 1.55 }));
+      const seaMat = keep(std({ color: S.sea.color, roughness: 0.18, metalness: 0.1, envMapIntensity: 1.4 }));
       const wTex = detailTexture();
       seaMat.onBeforeCompile = (sh) => {
         sh.uniforms.tWater = { value: wTex };
@@ -2202,16 +2163,6 @@ export function createCircuitDay(styleOverrides) {
           .replace('#include <project_vertex>', '#include <project_vertex>\nvWDet = (modelMatrix * vec4(transformed, 1.0)).xyz;');
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vWDet; uniform sampler2D tWater; uniform float uSeaTime, uSeaHigh;')
-          .replace('#include <color_fragment>', `#include <color_fragment>
-            {
-              vec2 uv1 = vWDet.xz / 44.0 + vec2(uSeaTime * 0.024, uSeaTime * 0.017);
-              float w1 = texture2D(tWater, uv1).g;
-              // Turquoise shallows tint near the coast, deeper marine blue far offshore
-              float nvW = clamp(abs(cameraPosition.y - vWDet.y) / max(1.0, length(cameraPosition - vWDet)), 0.0, 1.0);
-              vec3 shallowCol = diffuseColor.rgb * vec3(0.85, 1.32, 1.18);
-              vec3 deepCol = diffuseColor.rgb * vec3(0.55, 0.72, 0.92);
-              diffuseColor.rgb = mix(deepCol, shallowCol, smoothstep(0.08, 0.45, nvW) * 0.65 + (w1 - 0.5) * 0.25);
-            }`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             {
               vec2 wp = vWDet.xz;
@@ -2231,8 +2182,7 @@ export function createCircuitDay(styleOverrides) {
               normal = normalize(normal + (viewMatrix * vec4(grad.x, 0.0, grad.y, 0.0)).xyz * (0.26 * fade));
             }`);
       };
-      seaMat.customProgramCacheKey = () => 'seaWaterV2';
-      applyAtmosphere(seaMat, uAtmo);
+      seaMat.customProgramCacheKey = () => 'seaWaterV3';
       mats.sea = seaMat;
       sea = new THREE.Mesh(keep(new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2)), seaMat);
       sea.position.y = S.sea.level; sea.receiveShadow = true; sea.frustumCulled = false; sea.name = 'sea'; group.add(sea);
@@ -2556,9 +2506,7 @@ export function createCircuitDay(styleOverrides) {
     if (group.userData.tufts) { const t = group.userData.tufts; t.mesh.count = quality >= 2 ? t.n : quality === 1 ? Math.floor(t.n / 2) : 0; t.mesh.visible = quality >= 1; }
     if (splash) splash.userData.cap = quality >= 2 ? splash.userData.max : quality === 1 ? 160 : 70;
     const isHigh = quality >= 2 ? 1 : 0;
-    sky.material.uniforms.cOct.value = quality === 0 ? 1 : isHigh ? 4 : 3; // Low: 1 oct, Med: 3 oct, High: 4 oct + cirrus
-    sky.material.uniforms.uHigh.value = isHigh;
-    uAtmo.high.value = isHigh;
+    sky.material.uniforms.cOct.value = quality === 0 ? 1 : isHigh ? 4 : 3; // Low: 1 oct, Med: 3 oct, High: 4 oct
     uSeaHigh.value = isHigh;
     if (mats.asphalt?.userData?.uHigh) mats.asphalt.userData.uHigh.value = isHigh;
     mats.asphalt?.userData.setRoadBump?.(quality >= 1); // Low: albedo detail only, no micro-bump taps
@@ -2579,8 +2527,8 @@ export function createCircuitDay(styleOverrides) {
     if (mats.asphalt?.userData?.uTime) {
       mats.asphalt.userData.uTime.value = time;
       mats.asphalt.userData.uRain.value = visRain;
-      // High-only dynamic wet-road & night reflections for up to 6 nearest cars (0 cost on Low/Med)
-      if (quality >= 2 && (state.wet > 0.05 || S.neon) && carMeshes.length > 0) {
+      // High-only dynamic wet-road reflections for up to 6 nearest cars (0 cost on Low/Med or dry)
+      if (quality >= 2 && state.wet > 0.05 && carMeshes.length > 0) {
         const rp = mats.asphalt.userData.uCarReflPos.value;
         const rc = mats.asphalt.userData.uCarReflCol.value;
         const cx = camera.position.x, cz = camera.position.z;
@@ -2588,17 +2536,17 @@ export function createCircuitDay(styleOverrides) {
         for (let i = 0; i < carMeshes.length && used < 6; i++) {
           const cm = carMeshes[i];
           if (!cm?.group?.visible) continue;
+          const brk = cm.brakeLight?.intensity || 0;
+          const rn = cm.rainLight?.intensity || 0;
+          if (brk <= 0.05 && rn <= 0.05) continue;
           const px = cm.group.position.x, py = cm.group.position.y, pz = cm.group.position.z;
           const d2 = (px - cx) * (px - cx) + (pz - cz) * (pz - cz);
           if (d2 > 14400) continue; // > 120 m away
           const th = cm.group.rotation.y;
-          const brk = cm.brakeLight?.intensity || 0;
-          const rn = cm.rainLight?.intensity || 0;
-          const glow = 0.28 + brk * 0.95 + rn * 0.7 + (S.night ? 0.35 : 0);
+          const glow = brk * 0.95 + rn * 0.7;
           // Place reflection source slightly behind rear diffuser where brake & rain lamps shine onto wet tarmac
           rp[used].set(px - Math.sin(th) * 2.2, py, pz - Math.cos(th) * 2.2, glow);
-          if (brk > 0.2 || rn > 0.2) rc[used].set(1.35, 0.14 + rn * 0.12, 0.08 + rn * 0.08);
-          else rc[used].set(0.85, 0.22, 0.16);
+          rc[used].set(1.35, 0.14 + rn * 0.12, 0.08 + rn * 0.08);
           used++;
         }
         for (let k = used; k < 6; k++) rp[k].w = 0;
@@ -2611,7 +2559,7 @@ export function createCircuitDay(styleOverrides) {
     extras?.update(time);
     sky.material.uniforms.cTime.value = time;
     uSeaTime.value = time;
-    if (sea) { sea.position.x = camera.position.x; sea.position.z = camera.position.z; }
+    if (sea) { sea.position.x = camera.position.x; sea.position.z = camera.position.z; sea.material.color.copy(S.sea.color).offsetHSL(0, 0, Math.sin(time * 0.7) * 0.012); }
     if (stars) stars.position.copy(camera.position);
     if (group.userData.beacon) group.userData.beacon.rotation.y = time * 0.9;
     // Medium/High trees: copy the sectors inside the frustum into one InstancedMesh per variant (full, or the far stand-in past TREE_LOD)
@@ -2745,7 +2693,7 @@ export function createCircuitDay(styleOverrides) {
   function applyMood(post) {
     if (!scene || !post) return;
     const M = S.mood;
-    post.setMood({ exposure: M.exposure, bloom: M.bloom, aoBlend: M.ao, contrast: M.contrast, sat: M.sat, vignette: M.vignette, shadTint: M.shadTint, highTint: M.highTint });
+    post.setMood({ exposure: M.exposure, bloom: M.bloom, aoBlend: M.ao, contrast: M.contrast, sat: M.sat, vignette: M.vignette });
     scene.environmentIntensity = M.env;
     envPost = post; envKey = null; syncEnv();
   }
@@ -2773,13 +2721,8 @@ export function createCircuitDay(styleOverrides) {
     // three ignores a material's own envMapIntensity unless it has its own envMap: give the asphalt the scene map explicitly so
     // the dry sheen (mood.asphaltEnv) and the wet reflections (setWeather adds +0.55) actually apply
     mats.asphalt.envMap = mats.pit.envMap = scene.environment;
-    // glazing & reflective water surfaces too: dark tinted glass and ocean/reflecting pools mirror the real sky probe
+    // glazing too: dark tinted glass is mostly reflection, so it gets the full sky probe (envMapIntensity 1.0)
     mats.glass.envMap = scene.environment;
-    if (mats.sea) mats.sea.envMap = scene.environment;
-    const pool = group.getObjectByName('pool');
-    if (pool?.material) { pool.material.envMap = scene.environment; pool.material.envMapIntensity = 1.35; }
-    const marsh = group.getObjectByName('marsh');
-    if (marsh?.material) { marsh.material.envMap = scene.environment; marsh.material.envMapIntensity = 1.1; }
   }
   function setStartLights(count) {
     if (!startLights) return;

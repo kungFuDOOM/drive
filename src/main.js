@@ -78,7 +78,7 @@ if (isTouch) document.body.classList.add('touch');
 const renderer = (() => { try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch { return null; } })();
 if (renderer) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.AgXToneMapping; // applied by the composer's OutputPass (hue-preserving highlight roll-off)
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by the composer's OutputPass
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // PCFShadowMap + Vogel disk shadow.radius gives soft penumbras
@@ -1316,7 +1316,7 @@ function ensurePreview() {
   const c = $('liveryCanvas');
   previewRenderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: false });
   previewRenderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio || 1, gfxSettings.dprCap));
-  previewRenderer.toneMapping = THREE.AgXToneMapping; previewRenderer.toneMappingExposure = 0.98;
+  previewRenderer.toneMapping = THREE.ACESFilmicToneMapping; previewRenderer.toneMappingExposure = 0.95;
   previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
   previewRenderer.shadowMap.enabled = true; previewRenderer.shadowMap.type = THREE.PCFShadowMap;
   // studio turntable: outdoor sky reflections in the paint, key + rim light, soft floor shadow, dark gradient backdrop

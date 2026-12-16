@@ -11,7 +11,7 @@ export const GFX_LABEL = { low: 'LOW', medium: 'MED', high: 'HIGH' };
 export const GFX_PRESETS = {
   low: { dprCap: 1, shadow: 1024, shadowHalf: 50, shadowRadius: 1, shadowHz: 30, wheelLod: 1, bodyLod: 1, bloomMin: 0.15, ao: 'none', aoScale: 0, bloom: { strength: 0.32, radius: 0.2, threshold: 1.0, scale: 0.35 }, aa: 'fxaa', props: 0 },
   medium: { dprCap: 1.5, shadow: 1536, shadowHalf: 45, shadowRadius: 2, shadowHz: 60, wheelLod: 0, bodyLod: 0, bloomMin: 0.15, ao: 'gtao', aoScale: 0.5, bloom: { strength: 0.36, radius: 0.28, threshold: 1.0, scale: 0.5 }, aa: 'smaa', props: 1 },
-  high: { dprCap: 2, shadow: 2048, shadowHalf: 34, shadowRadius: 3.0, shadowHz: 60, wheelLod: 0, bodyLod: 0, bloomMin: 0.15, ao: 'gtao', aoScale: 1, bloom: { strength: 0.42, radius: 0.36, threshold: 1.0, scale: 1 }, aa: 'smaa', props: 2 },
+  high: { dprCap: 2, shadow: 2048, shadowHalf: 34, shadowRadius: 3.0, shadowHz: 60, wheelLod: 0, bodyLod: 0, bloomMin: 0.15, ao: 'gtao', aoScale: 1, bloom: { strength: 0.4, radius: 0.32, threshold: 1.0, scale: 1 }, aa: 'smaa', props: 2 },
 };
 
 export const normalizeGfx = (v) => (GFX_LEVELS.includes(v) ? v : null);

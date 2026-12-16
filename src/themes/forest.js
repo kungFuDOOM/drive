@@ -28,7 +28,7 @@ export const FOREST_STYLE = {
   landmark: 'tower',
   fx: { sat: 1.12, tint: [0.97, 1.0, 1.0] },
   cloudTint: 0.7,
-  mood: { exposure: 1.08, bloom: 0.5, env: 0.25, asphalt: 0.85, ao: 0.65, contrast: 1.28, sat: 1.14, shadTint: [0.945, 1.005, 0.99], highTint: [1.01, 1.015, 0.995] },
+  mood: { exposure: 1.08, bloom: 0.5, env: 0.25, asphalt: 0.85, ao: 0.65, contrast: 1.28, sat: 1.14 },
 };
 
 export function createForest() { return createCircuitDay(FOREST_STYLE); }

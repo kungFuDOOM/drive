@@ -39,7 +39,7 @@ export const FIESTA_STYLE = {
   flagColors: [0xff9a1f, 0xe8368f, 0x16b3a8, 0xffd21f, 0x7a4cc4, 0xe5482c],
   scenery: fiestaScenery,
   fx: { sat: 1.04, tint: [1.03, 1.0, 0.95] },
-  mood: { exposure: 0.9, bloom: 0.45, env: 0.22, contrast: 1.5, sat: 1.28, shadTint: [0.975, 0.965, 1.035], highTint: [1.055, 0.995, 0.925] },
+  mood: { exposure: 0.9, bloom: 0.45, env: 0.22, contrast: 1.5, sat: 1.28 },
 };
 
 export function createFiesta() { return createCircuitDay(FIESTA_STYLE); }

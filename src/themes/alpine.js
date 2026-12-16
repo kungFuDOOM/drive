@@ -24,7 +24,7 @@ export const ALPINE_STYLE = {
   landmark: 'lodge',
   fx: { sat: 1.02, tint: [0.98, 0.99, 1.02] },
   // snow is the brightest albedo in the game: lowest exposure so it stays detailed white, never a clipped, glowing sheet
-  mood: { exposure: 0.8, bloom: 0.4, env: 0.2, ao: 0.6, contrast: 1.66, sat: 1.18, shadTint: [0.935, 0.975, 1.055], highTint: [1.015, 1.01, 1.0] },
+  mood: { exposure: 0.8, bloom: 0.4, env: 0.2, ao: 0.6, contrast: 1.66, sat: 1.18 },
 };
 
 export function createAlpine() { return createCircuitDay(ALPINE_STYLE); }
