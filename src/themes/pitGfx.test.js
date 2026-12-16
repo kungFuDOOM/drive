@@ -33,15 +33,15 @@ function cost(scene) {
 // Citadel Low's uncullable sum is below the previous lock. Medium/High draw counts follow the finer sectors and one
 // far-scenery mesh per tree variant. Low draw counts are unchanged because those meshes stay hidden.
 // Citadel re-baselined for the single-S Squeeze: scenery is placed around the road, so the moved walls changed it.
-// Pit row: team bays (door, banner, one apron prop, floor marks, and the Medium/High extras on the existing
-// hi-detail mesh) add 2328 triangles and no draw calls. The gantry leg only moved.
+// Pit row widened outward: the divider, lane, boxes and garages moved, so scenery that used to sit in that
+// footprint is no longer placed. Draws on Low are unchanged; Medium/High drop the meshes that no longer fit.
 const BEFORE = {
-  citadel: { 0: { tris: 1373388, shadow: 80 }, 1: { tris: 1071673, shadow: 461 }, 2: { tris: 1388988, shadow: 461 } },
-  highpine: { 0: { tris: 1124286, shadow: 74 }, 1: { tris: 882308, shadow: 458 }, 2: { tris: 1128486, shadow: 458 } },
-  dripwood: { 0: { tris: 1282016, shadow: 73 }, 1: { tris: 1004412, shadow: 439 }, 2: { tris: 1297616, shadow: 439 } },
-  desert: { 0: { tris: 580662, shadow: 91 }, 1: { tris: 513058, shadow: 156 }, 2: { tris: 586062, shadow: 156 } },
-  lampwick: { 0: { tris: 293588, shadow: 78 }, 1: { tris: 259990, shadow: 106 }, 2: { tris: 293588, shadow: 106 } },
-  coastal: { 0: { tris: 977084, shadow: 84 }, 1: { tris: 833912, shadow: 329 }, 2: { tris: 989084, shadow: 329 } },
+  citadel: { 0: { tris: 1367784, shadow: 80 }, 1: { tris: 1068553, shadow: 438 }, 2: { tris: 1383384, shadow: 438 } },
+  highpine: { 0: { tris: 1103446, shadow: 74 }, 1: { tris: 866890, shadow: 460 }, 2: { tris: 1107646, shadow: 460 } },
+  dripwood: { 0: { tris: 1289592, shadow: 73 }, 1: { tris: 1010429, shadow: 413 }, 2: { tris: 1305192, shadow: 413 } },
+  desert: { 0: { tris: 564926, shadow: 91 }, 1: { tris: 500270, shadow: 155 }, 2: { tris: 570326, shadow: 155 } },
+  lampwick: { 0: { tris: 293636, shadow: 78 }, 1: { tris: 260038, shadow: 106 }, 2: { tris: 293636, shadow: 106 } },
+  coastal: { 0: { tris: 969818, shadow: 84 }, 1: { tris: 828602, shadow: 326 }, 2: { tris: 981818, shadow: 326 } },
 };
 
 describe('themed pit box stays inside the draw budget', () => {

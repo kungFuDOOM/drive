@@ -11,7 +11,7 @@ import { carPose } from './pose.js';
 import { steeringFilter, rotationTarget, rotationStep } from './feel.js';
 import { TEAMS } from './teams.js';
 import { speedProfile, driveAI, steerTo, speedControl, makePace } from './ai.js';
-import { pushOffPitWall } from './track.js';
+import { PIT_ROW, pushOffPitWall } from './track.js';
 import * as THREE from 'three';
 
 const tmp = new THREE.Vector3();
@@ -56,7 +56,7 @@ export function crossesPitEntryGate(T, car, u = wrapDelta(car.s, T.length)) {
   if (u < PIT.entry || u > PIT.laneStart + 8) return false;
   const i = car.idx;
   const lane = T.laneD(i);
-  // Past the white pit boundary and into the lane strip (laneD = half + 4.5).
+  // Past the white pit boundary and into the lane strip (laneD = half + PIT_ROW.lane).
   if (car.d < lane - 0.8) return false;
   if (T.surfaceAt(i, car.d) !== 'pit') return false;
   // Mostly heading along the pit / track tangent (~35°).
@@ -284,8 +284,8 @@ export class Race {
       // Follow the opening of the lane: the aim stays inside the asphalt that exists at this metre, and the blend
       // runs the whole flare (entry → laneStart) so the path has no kink where the old 40 m mouth used to turn.
       const along = smoothstep(T.pit.entry, T.pit.laneStart, u);
-      const open = 16 * (T.pitTaper[i] || 0);
-      const laneAim = T.half[i] + Math.min(4.5, Math.max(0, open * 0.5));
+      const open = PIT_ROW.asphalt * (T.pitTaper[i] || 0);
+      const laneAim = T.half[i] + Math.min(PIT_ROW.lane, Math.max(0, open * 0.5));
       td = lerp(p.d0, laneAim, Math.min(1, along * 1.35));
       const dist = Math.max(0, T.pit.laneStart - u);
       vt = u < T.pit.laneStart ? Math.sqrt(T.pit.limit ** 2 + 2 * 14 * dist) : T.pit.limit;
@@ -346,7 +346,8 @@ export class Race {
         if (near < 8) hold = true;
       }
     }
-    inp.steer = steerTo(T, car, car.cls, td, 6 + car.v * 0.25, tmp);
+    const look = (p.stage === 1 ? 12 : 6) + car.v * 0.25; // the wider lane is met on a longer look so the turn-in stays smooth
+    inp.steer = steerTo(T, car, car.cls, td, look, tmp);
     speedControl(car, vt, inp);
     // Fade the limiter in over the first half-second so the handoff does not stab the brake or chop the throttle.
     if (p.stage === 1 && p.ease < 0.5) {
@@ -398,7 +399,7 @@ export class Race {
     const human = car.isPlayer && !this.autopilot && !car.pit.stage;
     const vr = clamp(car.v / cls.vTop, 0, 1);
     const want = inp.steer;
-    const steerSlew = car.pit.stage === 1 ? 3.2 : 9; // pit entry eases onto the auto steer; the rest of the field stays as it was
+    const steerSlew = car.pit.stage === 1 ? 2.6 : 9; // pit entry eases onto the wider lane; the rest of the field stays as it was
     car.steer = human ? steeringFilter(car.steer, want, vr, dt) : car.steer + clamp(want - car.steer, -dt * steerSlew, dt * steerSlew);
     car.brk += clamp(inp.brake - car.brk, -10 * dt, (human ? 7 : 14) * dt);
     // longitudinal

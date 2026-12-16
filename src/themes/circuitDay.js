@@ -6,6 +6,7 @@
 // Nothing here touches path/physics/cars, so another theme can be swapped in at runtime.
 import * as THREE from 'three';
 import { smoothstep, lerp, wrapDelta, clamp } from '../physics.js';
+import { PIT_ROW } from '../track.js';
 import { TEAMS } from '../teams.js';
 import { volcanoHorizon } from './fiestaScenery.js';
 import { kit } from './sceneryKit.js';
@@ -595,13 +596,13 @@ export function createCircuitDay(styleOverrides) {
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, mats.asphalt); m.name = 'asphalt'; m.matrixAutoUpdate = false; m.updateMatrix(); m.receiveShadow = true; group.add(m);
     }
-    strip(pitB, T, (i) => T.pitTaper[i] > 0.02 ? [T.half[i], T.half[i] + 16 * T.pitTaper[i], 0, PITC] : null /* coplanar with the track: no step at the join */);
+    strip(pitB, T, (i) => T.pitTaper[i] > 0.02 ? [T.half[i], T.half[i] + PIT_ROW.asphalt * T.pitTaper[i], 0, PITC] : null /* coplanar with the track: no step at the join */);
     const WHITE = C(0xdcdcd6), YEL = C(0xe6ba1c), RED = C(0xc41a14); // paint albedo <= ~0.75 linear: never clips, never blooms
     for (const sd of [1, -1]) {
       strip(mark, T, (i) => (sd > 0 && T.pitTaper[i] > 0.5) ? null : (sd > 0 ? [T.half[i] - 0.62, T.half[i] - 0.3, 0.045, WHITE] : [-T.half[i] + 0.3, -T.half[i] + 0.62, 0.045, WHITE]));
     }
     strip(mark, T, (i) => T.pitTaper[i] > 0.5 ? [T.half[i] + 0.1, T.half[i] + 0.5, 0.045, WHITE] : null);
-    strip(mark, T, (i) => T.pitTaper[i] > 0.5 ? [T.half[i] + 0.1 + 4.5 + 3.3, T.half[i] + 0.1 + 4.5 + 3.7, 0.045, YEL] : null);
+    strip(mark, T, (i) => T.pitTaper[i] > 0.5 ? [T.half[i] + PIT_ROW.lane + 3.4, T.half[i] + PIT_ROW.lane + 3.8, 0.045, YEL] : null);
     // pit entry gate: bold yellow/white stripe across the pit mouth so the lane is obvious
     {
       const pe = ((T.pit.entry % L) + L) % L;
@@ -624,7 +625,7 @@ export function createCircuitDay(styleOverrides) {
       // unkempt against the barrier. Sits a few cm below the road so kerbs and gravel layer cleanly on top of it.
       const prof = (i) => {
         const pit = sd > 0 ? T.pitTaper[i] : 0, w = sd > 0 ? T.leftWall[i] : T.rightWall[i];
-        const e0 = T.half[i] + 16 * pit, run = Math.max(0.3, w - e0);
+        const e0 = T.half[i] + PIT_ROW.asphalt * pit, run = Math.max(0.3, w - e0);
         const wear = 0.55 + 0.45 * vnoise(i * 0.21, sd * 3.3);
         const gr = mixC(G1, G2, 0.3 + 0.3 * vnoise(i * 0.05, sd * 7.7)); // mowing bands come from the shader, parallel to the track
         const paved = pit > 0.02 || T.squeeze[i];
@@ -691,10 +692,12 @@ export function createCircuitDay(styleOverrides) {
     }
     for (let t = 0; t < 10; t++) {
       const s = ((T.boxU(t) % L) + L) % L, hw = T.halfAt(s);
-      for (const o of [-6.5, 6.5]) mark.quad(at(s + o - 0.3, hw + 8, 0.05), at(s + o + 0.3, hw + 8, 0.05), at(s + o + 0.3, hw + 16, 0.05), at(s + o - 0.3, hw + 16, 0.05), WHITE);
+      const bayIn = hw + PIT_ROW.lane + 3.5, bayOut = hw + PIT_ROW.asphalt;
+      for (const o of [-6.5, 6.5]) mark.quad(at(s + o - 0.3, bayIn, 0.05), at(s + o + 0.3, bayIn, 0.05), at(s + o + 0.3, bayOut, 0.05), at(s + o - 0.3, bayOut, 0.05), WHITE);
       // team-coloured box pad
       const tc = mixC(TEAMS[t].c1, 0x000000, 0.08); // paint albedo <= 0.8 (white team pads too)
-      mark.quad(at(s - 5, hw + 10.2, 0.04), at(s + 5, hw + 10.2, 0.04), at(s + 5, hw + 12.8, 0.04), at(s - 5, hw + 12.8, 0.04), tc);
+      const pad = hw + PIT_ROW.box;
+      mark.quad(at(s - 5, pad - 1.3, 0.04), at(s + 5, pad - 1.3, 0.04), at(s + 5, pad + 1.3, 0.04), at(s - 5, pad + 1.3, 0.04), tc);
       pitBayFloor(mark, at, T, t, mixC(TEAMS[t].c2, 0x000000, 0.22)); // white team accents stay at or under 0.8 albedo
     }
     addMesh(vergeB, mats.verge, 'verge').geometry.setAttribute('aMow', new THREE.Float32BufferAttribute(vergeX, 1));
@@ -931,8 +934,7 @@ export function createCircuitDay(styleOverrides) {
     const spectators = []; // [x,y,z,yaw,shirt,skin]
     const flagSpots = []; // [x,y,z,yaw,color]
     // start/finish gantry: truss and bezels live in the shared prop mesh; the five pods are one vertex-colour mesh.
-    // The pit-side leg used to stand at the white line + 2.55 m, inside the lane (cars drive at +4.5 m), so every
-    // car down the pit lane clipped the foot. It now stands in the apron, past the boxes.
+    // The pit-side leg stands just on the track side of the divider, so the beam only spans the circuit.
     {
       const hw = T.halfAt(0), th = T.thetaAt(0);
       const STEEL = 0x9aa1ab, DARK = 0x12151c, BEZEL = 0x07080c;
@@ -1057,7 +1059,7 @@ export function createCircuitDay(styleOverrides) {
     // pit building, garages, tower, paddock — colours and a canopy follow the map
     {
       const PIT = pitLook(S);
-      const hw = T.halfAt(0), face = hw + 19;
+      const hw = T.halfAt(0), face = hw + PIT_ROW.garage;
       const c = T.at(-10, face + 9), th = T.thetaAt(0);
       placements.push({ kind: 'pitbuilding', x: c.x, z: c.z, w: 20, l: 217, yaw: th, exempt: true });
       // local frame of the pit complex: a across (+ toward the track face), f along the straight

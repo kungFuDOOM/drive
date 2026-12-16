@@ -2,14 +2,18 @@
 // the theme's existing builders, so the row adds no draw calls. The Low preset only keeps one
 // prop per bay; the rest sit on the hi-detail mesh, which Low hides.
 import { wrapDelta } from '../physics.js';
+import { PIT_ROW } from '../track.js';
 import { bake, BOX, mergeGeometries } from './builder.js';
 
-/** Metres past the white line. The pit-side leg stands in the apron, past the boxes. */
-export const GANTRY_PIT_OFFSET = 15.2;
-/** Metres past the white line on the grandstand side. */
+/** Metres past the white line on the grandstand side. The beam only spans the circuit. */
 export const GANTRY_OUTER_OFFSET = 2.55;
 /** Gantry foot, full width. This is the part a car can reach. */
 export const GANTRY_FOOT = 1.45;
+/**
+ * Pit-side leg, metres past the white line. Just on the track side of the divider
+ * (PIT_ROW.wall), so the foot is not in the pit lane and the beam stays short.
+ */
+export const GANTRY_PIT_OFFSET = PIT_ROW.wall - 0.25 - GANTRY_FOOT / 2;
 /** Outer half-width of a car (tyre plus a little). */
 export const PIT_CAR_HALF = 1.4;
 /** Gap kept between that half-width and the gantry foot. */
@@ -164,8 +168,8 @@ export function dressPitBay({ props, hi, track, s, yaw, face, hw, team, index, d
     put(props, track, s - 4.8, doorD, by, 0.5, 0.95, 1.7, yaw, c2);
     put(props, track, s + 4.8, doorD, by, 0.5, 0.95, 1.7, yaw, c2);
   }
-  // apron, under the canopy and clear of the box line (half + 11.5) and the gantry leg (half + 15.2)
-  const apron = hw + 17.15;
+  // apron, in front of the garage and clear of the box line
+  const apron = hw + PIT_ROW.garage - 1.85;
   drawProp(props, track, s + 2.5, apron, yaw, kit.low, wall, c2);
   if (!hi) return;
   drawProp(hi, track, s - 3.2, apron, yaw, kit.hi[0], wall, c2);
@@ -183,7 +187,7 @@ export function pitBayFloor(mark, at, track, index, accent) {
     if (d1 < d0) { const t = d0; d0 = d1; d1 = t; }
     mark.quad(at(s0, d0, y), at(s1, d0, y), at(s1, d1, y), at(s0, d1, y), col);
   };
-  const d0 = hw + 10.25, d1 = hw + 12.75;
+  const d0 = hw + PIT_ROW.box - 1.25, d1 = hw + PIT_ROW.box + 1.25;
   quad(s - 4.9, d0, s + 4.9, d0 + 0.2, accent);
   quad(s - 4.9, d1 - 0.2, s + 4.9, d1, accent);
   quad(s - 4.9, d0, s - 4.7, d1, PAPER);
