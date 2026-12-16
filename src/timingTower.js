@@ -27,16 +27,23 @@ export function recordCheckpoints(tr, i, progress, time, dt) {
   }
 }
 
-/** Seconds car `a` is behind car `b` (tracker indices), at a's latest checkpoint; null if unknown. */
+/**
+ * Raw time difference (s, a minus b) at the latest checkpoint both cars have recorded; null if there is none yet.
+ * Can be <= 0 mid-swap / side by side (order and checkpoint times disagree): gapLabel then uses a distance estimate.
+ */
 export function checkpointGap(tr, a, b) {
-  const k = tr.lastK[a];
+  const k = Math.min(tr.lastK[a], tr.lastK[b]);
   if (k < 0) return null;
-  const ta = tr.t[a][k], tb = tr.t[b][k];
-  if (!(ta === ta) || !(tb === tb)) return null;
-  return Math.max(0, ta - tb);
+  const d = tr.t[a][k] - tr.t[b][k];
+  return Number.isNaN(d) ? null : d;
 }
 
-export function fmtTowerGap(sec) { return '+' + (sec ?? 0).toFixed(3) + 's'; }
+/** Distance-based estimate like race.gaps: progress difference over speed. */
+export function distanceGap(car, ref) {
+  return Math.max(0, ref.progress - car.progress) / Math.max(30, car.v || 0, (ref.v || 0) * 0.8);
+}
+
+export function fmtTowerGap(sec) { return sec == null ? '—' : '+' + sec.toFixed(3) + 's'; }
 
 /** Text for a car's gap cell. mode 'leader' = to P1, 'interval' = to the car ahead. Cars carry `_ti` (tracker index). */
 export function gapLabel(tr, order, idx, trackLen, mode = 'leader') {
@@ -44,7 +51,9 @@ export function gapLabel(tr, order, idx, trackLen, mode = 'leader') {
   const car = order[idx], ref = order[mode === 'interval' ? idx - 1 : 0];
   const lapsDown = Math.floor((ref.progress - car.progress) / trackLen);
   if (lapsDown >= 1) return lapsDown === 1 ? '+1 LAP' : '+' + lapsDown + ' LAPS';
-  return fmtTowerGap(checkpointGap(tr, car._ti, ref._ti) ?? 0);
+  const d = checkpointGap(tr, car._ti, ref._ti);
+  if (d != null && d >= 0.001) return fmtTowerGap(d);
+  return fmtTowerGap(distanceGap(car, ref)); // swap in progress / side by side / no shared checkpoint yet
 }
 
 /**

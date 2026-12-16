@@ -1447,7 +1447,8 @@ function updateTower() {
   const top = (tl.offsetTop + tl.offsetHeight + 4) + 'px';
   if (el._top !== top) { el._top = top; el.style.top = top; el.style.setProperty('--tt', top); }
 }
-$('tower').addEventListener('click', () => { towerMode = towerMode === 'leader' ? 'interval' : 'leader'; towerT = -1; });
+// pointerup (mouse + touch, synthetic click swallowed; Enter/Space click with detail 0 still works); the tower is hidden by CSS while the pit tyre picker is open
+input.onTap($('tower'), () => { towerMode = towerMode === 'leader' ? 'interval' : 'leader'; towerT = -1; });
 function updateHud() {
   const p = race.player, tm = race.lapTimer;
   if (race.solo) { setHtml('pos', 'TIME TRIAL'); setTxt('lap', `L${p.laps + 1}`); }

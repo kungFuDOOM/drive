@@ -934,6 +934,7 @@ body:not(.touch) .help-touch { display: none; }
   font-size: .72em; line-height: 1.2; border-radius: 8px; border: 1px solid rgba(255, 255, 255, .14);
   background: rgba(10, 14, 22, .62); backdrop-filter: blur(6px);
 }
+body.pit-box #tower { visibility: hidden; pointer-events: none; } /* never overlap the pit tyre picker (#bc) */
 #tower li { display: flex; gap: 4px; align-items: center; white-space: nowrap; padding: 1px 2px; }
 #tower li b { width: 1.4em; text-align: right; }
 #tower li i { display: inline-block; width: 3px; height: 1em; border-radius: 1px; flex: none; }
