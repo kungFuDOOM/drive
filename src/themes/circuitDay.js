@@ -15,6 +15,11 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
 import { gantryLegOffsets, dressPitBay, pitBayFloor, crewPersonGeometry, lollipopSignGeometry, CREW_ROLES } from './pitRow.js';
 
+// Optional per-theme pit row. src/themes/pit/<theme>.js may export paintPitLane and dressPit.
+// A theme with no file keeps the shared building. One lookup, so another theme adds a file only.
+const pitThemes = import.meta.glob(['./pit/*.js', '!./pit/*.test.js'], { eager: true });
+const pitTheme = (name) => pitThemes[`./pit/${name}.js`] ?? null;
+
 /** Look of the environment. Other themes (desertNight.js, coastal.js) pass overrides; everything else is shared. */
 export const DAY_STYLE = {
   name: 'circuitDay',
@@ -700,6 +705,7 @@ export function createCircuitDay(styleOverrides) {
       mark.quad(at(s - 5, pad - 1.3, 0.04), at(s + 5, pad - 1.3, 0.04), at(s + 5, pad + 1.3, 0.04), at(s - 5, pad + 1.3, 0.04), tc);
       pitBayFloor(mark, at, T, t, mixC(TEAMS[t].c2, 0x000000, 0.22)); // white team accents stay at or under 0.8 albedo
     }
+    pitTheme(S.name)?.paintPitLane?.({ mark, track: T, at, id: T.id });
     addMesh(vergeB, mats.verge, 'verge').geometry.setAttribute('aMow', new THREE.Float32BufferAttribute(vergeX, 1));
     addMesh(pitB, mats.pit, 'pitlane');
     addMesh(mark, mats.decal, 'markings');
@@ -1138,7 +1144,7 @@ export function createCircuitDay(styleOverrides) {
         if (PIT.neon) LB(glowB, 11.58, 4.7, 0, 0.06, 0.1, 208, PIT.glow);
         else for (let f = -90; f <= 90.1; f += 18) LB(glowB, 10.15, 4.55, f, 0.22, 0.22, 0.22, PIT.glow);
       }
-      if (PIT.crenel) for (let f = -100; f <= 100.1; f += 8) LB(facadeXB, 8.55, 6.55, f, 0.85, 0.55, 1.45, PIT.trim);
+      if (PIT.crenel && T.id === 'citadel') for (let f = -100; f <= 100.1; f += 8) LB(facadeXB, 8.55, 6.55, f, 0.85, 0.55, 1.45, PIT.trim);
       for (const f of [-98, 98]) {
         const q = Lp(11.5, 0, f);
         for (let r = 0; r < 3; r++) props.box(q[0], q[1] + 0.32 + r * 0.5, q[2], 1.05, 0.46, 1.05, th + 0.35, r === 1 ? 0xf2f2f6 : 0x1c1c22);
@@ -1191,6 +1197,9 @@ export function createCircuitDay(styleOverrides) {
         TB(facadeB, 1.5, 26.85, 1.5, 0.35, 0.35, 0.35, 0xe6261f);
       }
       aoRect(tw.x, tw.y, tw.z, 8, 8, th, 1.4);
+      pitTheme(S.name)?.dressPit?.({
+        props, hi: facadeXB, facade: facadeB, track: T, id: T.id, at, yaw: th, face, hw, pit: PIT,
+      });
     }
     // Citadel: gatehouse over the squeeze entry + keep on the inside (keep placed where it clears every leg of the squeeze)
     {
