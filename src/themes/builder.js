@@ -184,7 +184,7 @@ export function detailTexture() {
  * Modulate a (non-instanced) material's albedo by world-space noise: grain (`fine`, per `fineScale` m), blotches (`mid`) and
  * large patches (`coarse`). Optional `rough` varies roughness with the blotches (asphalt: polished / rubbered areas). Cheap: 3 taps.
  */
-export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midScale = 9, coarse = 0.1, coarseScale = 70, rough = 0, bump = 0, patch = null, patchAmt = 0, patch2 = null, patch2Amt = 0, vertical = false, slope = null, strata = null, grid = null, courses = null, mow = null, surf = false } = {}) {
+export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midScale = 9, coarse = 0.1, coarseScale = 70, rough = 0, bump = 0, patch = null, patchAmt = 0, patch2 = null, patch2Amt = 0, vertical = false, slope = null, strata = null, grid = null, courses = null, mow = null, surf = false, kerbRib = false } = {}) {
   const v3 = (c) => { const k = Array.isArray(c) ? { r: c[0], g: c[1], b: c[2] } : C(c); return `vec3(${k.r.toFixed(4)}, ${k.g.toFixed(4)}, ${k.b.toFixed(4)})`; };
   const tex = detailTexture();
   mat.onBeforeCompile = (sh) => {
@@ -256,6 +256,15 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
         radiance *= 1.0 + vSurf.x * 3.2;
         #endif`);
     if (rough) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * ${(rough * 2).toFixed(3)}, 0.04, 1.0);`);
+    if (kerbRib) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        // Tactile bevelled kerb ridges + subtle tyre scuff normal modulation (fades cleanly with distance)
+        float kDist = 1.0 - smoothstep(35.0, 95.0, length(vViewPosition));
+        if (kDist > 0.01) {
+          float rib = sin((vWDet.x + vWDet.z) * 14.0) * 0.14 * kDist;
+          normal = normalize(normal + (viewMatrix * vec4(rib, 0.0, rib * 0.7, 0.0)).xyz);
+        }
+      }`);
     if (bump) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       {
         vec2 wqN = vWDet.xz; float sc = ${fineScale.toFixed(3)};
@@ -266,10 +275,9 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
         normal = normalize(normal + (viewMatrix * vec4((bL - bR), 0.0, (bD - bU), 0.0)).xyz * ${bump.toFixed(3)});
       }`);
   };
-  mat.customProgramCacheKey = () => `wd${fine}${fineScale}${mid}${midScale}${coarse}${coarseScale}${rough}${bump}${patch}${patchAmt}${patch2}${patch2Amt}${vertical}${slope ? JSON.stringify(slope) : ''}${strata ? JSON.stringify(strata) : ''}${grid ? JSON.stringify(grid) : ''}${courses ? JSON.stringify(courses) : ''}${mow ? JSON.stringify(mow) : ''}${surf ? 'surf' : ''}`;
+  mat.customProgramCacheKey = () => `wd${fine}${fineScale}${mid}${midScale}${coarse}${coarseScale}${rough}${bump}${patch}${patchAmt}${patch2}${patch2Amt}${vertical}${slope ? JSON.stringify(slope) : ''}${strata ? JSON.stringify(strata) : ''}${grid ? JSON.stringify(grid) : ''}${courses ? JSON.stringify(courses) : ''}${mow ? JSON.stringify(mow) : ''}${surf ? 'surf' : ''}${kerbRib ? 'kr' : ''}`;
   return mat;
 }
-
 
 /**
  * Race-track asphalt. The geometry carries `aRoad` = (lateral offset d, path distance s, racing-line offset, braking 0..1) and
@@ -283,15 +291,22 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
  * uniform grey sheen. No screen-space reflections. 8 texture taps (6 on Low).
  */
 export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt = 0.3, bump = 0.5 } = {}) {
-  const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 };
+  const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 }, uHigh = { value: 1 };
+  const uCarReflPos = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -1000, 0, 0)) };
+  const uCarReflCol = { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 0.15, 0.1)) };
   mat.userData.uWet = uWet;
   mat.userData.uTime = uTime;
   mat.userData.uRain = uRain;
+  mat.userData.uHigh = uHigh;
+  mat.userData.uCarReflPos = uCarReflPos;
+  mat.userData.uCarReflCol = uCarReflCol;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.tDetail = { value: tex }; sh.uniforms.uWet = uWet; sh.uniforms.uTime = uTime; sh.uniforms.uRain = uRain;
+    sh.uniforms.uHigh = uHigh;
+    sh.uniforms.uCarReflPos = uCarReflPos; sh.uniforms.uCarReflCol = uCarReflCol;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; attribute vec4 aRoad; attribute vec2 aRoad2; varying vec4 vRoad; varying vec2 vRoad2;')
       .replace('#include <project_vertex>', WPOS_CHUNK + '\nvRoad = aRoad; vRoad2 = aRoad2;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet, uTime, uRain;')
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWDet; varying vec4 vRoad; varying vec2 vRoad2; uniform sampler2D tDetail; uniform float uWet, uTime, uRain, uHigh; uniform vec4 uCarReflPos[6]; uniform vec3 uCarReflCol[6];')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 wq = vWDet.xz;
         float rd = vRoad.x, rs = vRoad.y, rHalf = vRoad2.x, rLoad = vRoad2.y, rBrake = vRoad.w;
@@ -341,6 +356,17 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
               float rd2 = length(rv);
               float ring = sin((rd2 - ph * 0.46) * 42.0) * exp(-abs(rd2 - ph * 0.46) * 14.0) * (1.0 - ph);
               nPert += normalize(rv + vec2(1e-4)) * ring * 0.24 * ripFade;
+              // High: second staggered finer ripple octave across standing puddles
+              if (uHigh > 0.5) {
+                vec2 rc2 = wq * 2.15 + vec2(3.7, 8.1);
+                vec2 ci2 = floor(rc2), cf2 = fract(rc2) - 0.5;
+                float ch2 = fract(sin(dot(ci2, vec2(269.5, 183.3))) * 43758.5453);
+                float ph2 = fract(uTime * (1.9 + ch2 * 0.9) + ch2 * 6.283);
+                vec2 rv2 = cf2 - (vec2(ch2, fract(ch2 * 19.3)) - 0.5) * 0.42;
+                float rd3 = length(rv2);
+                float ring2 = sin((rd3 - ph2 * 0.44) * 46.0) * exp(-abs(rd3 - ph2 * 0.44) * 16.0) * (1.0 - ph2);
+                nPert += normalize(rv2 + vec2(1e-4)) * ring2 * 0.13 * ripFade;
+              }
             }
           }
           normal = normalize(normal + (viewMatrix * vec4(nPert.x, 0.0, nPert.y, 0.0)).xyz);
@@ -353,10 +379,34 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
           float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           float fres = pow(1.0 - nv, 3.0);
           radiance *= 1.0 + pud * (0.48 + 0.65 * fres) + rub * fres * 0.18;
+          if (uHigh > 0.5 && uWet > 0.05) {
+            // High-only local wet-road & puddle mirror reflections of nearby cars' brake/rain lights
+            float wetRefl = clamp(uWet * 0.55 + pud * 0.95, 0.0, 1.0);
+            if (wetRefl > 0.05) {
+              vec2 toCamXZ = cameraPosition.xz - vWDet.xz;
+              float camLen = max(0.5, length(toCamXZ));
+              vec2 viewXZ = toCamXZ / camLen;
+              vec2 sideXZ = vec2(-viewXZ.y, viewXZ.x);
+              vec3 dynRefl = vec3(0.0);
+              for (int k = 0; k < 6; k++) {
+                vec4 cp = uCarReflPos[k];
+                if (cp.w <= 0.001) continue;
+                vec2 rel = vWDet.xz - cp.xz;
+                // Anisotropic vertical stretch along camera view ray (just like real wet-asphalt light streaks!)
+                float along = dot(rel, viewXZ);
+                float across = dot(rel, sideXZ);
+                float stretch = 1.0 + (2.6 + pud * 3.8) * fres;
+                float d2 = (across * across) / 2.2 + (along * along) / (3.8 * stretch * stretch);
+                float glow = exp(-d2) * cp.w * smoothstep(-3.0, 1.5, along);
+                dynRefl += uCarReflCol[k] * glow;
+              }
+              radiance += dynRefl * (0.28 + 0.72 * wetRefl) * (0.45 + 0.55 * fres);
+            }
+          }
         }
         #endif`);
   };
-  mat.customProgramCacheKey = () => `road${rubber}${dust}${dustAmt}${bump}`;
+  mat.customProgramCacheKey = () => `roadV2${rubber}${dust}${dustAmt}${bump}`;
   mat.defines = { ...(mat.defines || {}), ROAD_BUMP: '' };
   /** Low graphics drops the two extra grain taps of the micro-bump (the albedo detail stays) */
   mat.userData.setRoadBump = (on) => { const has = 'ROAD_BUMP' in mat.defines; if (on === has) return; if (on) mat.defines.ROAD_BUMP = ''; else delete mat.defines.ROAD_BUMP; mat.needsUpdate = true; };

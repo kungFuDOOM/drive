@@ -27,42 +27,50 @@ export const GradeShader = {
   uniforms: {
     tDiffuse: { value: null }, res: { value: new THREE.Vector2(1280, 720) }, rain: { value: 0 }, time: { value: 0 }, sat: { value: 1 },
     contrast: { value: 1 }, vignette: { value: 0.18 }, tint: { value: new THREE.Vector3(1, 1, 1) }, speed: { value: 0 },
-    blurQuality: { value: 2 }, // 0 = off (Low), 1 = 3 taps (Med), 2 = 5 taps (High)
+    blurQuality: { value: 2 }, // 0 = off (Low), 1 = 3 taps (Med), 2 = 7-tap directional/radial motion blur (High)
     boost: { value: 0 }, // 0..1 extra boost / tow punch
+    turnVel: { value: 0 }, // smoothed camera yaw rate (-1..1) for directional cornering motion blur on High
     sunPos: { value: new THREE.Vector2(0.5, 0.5) }, sunVis: { value: 0 }, sunCol: { value: new THREE.Vector3(1.0, 0.85, 0.65) },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float rain, time, sat, speed, contrast, vignette, blurQuality, boost, sunVis;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float rain, time, sat, speed, contrast, vignette, blurQuality, boost, turnVel, sunVis;
     uniform vec3 tint, sunCol; uniform vec2 sunPos; varying vec2 vUv;
     float h11(float n){ return fract(sin(n*91.345)*47453.5453); }
     float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     void main(){
       vec2 dv = (vUv - 0.5) * vec2(res.x / res.y, 1.0);
       float rr = length(dv);
+      // Elliptical clarity mask: keeps the centre of the screen and the player car crisp while edges carry motion & rain optics
+      vec2 carBias = (vUv - vec2(0.5, 0.44)) * vec2(res.x / res.y * 0.86, 1.15);
+      float clearR = length(carBias);
       vec4 s = texture2D(tDiffuse, vUv);
       vec3 c = s.rgb;
-      // Cheap radial edge motion blur + subtle peripheral chromatic punch at speed (disabled on Low for 0 extra taps)
-      float blurAmt = (speed * 0.72 + boost * 0.45) * smoothstep(0.20, 0.88, rr);
+      // Quality-scaled speed & cornering motion blur + subtle peripheral chromatic dispersion (0 taps on Low)
+      float turnAmt = blurQuality > 1.5 ? min(1.0, abs(turnVel) * 0.55) : 0.0;
+      float blurAmt = (speed * 0.72 + boost * 0.48 + turnAmt * 0.24) * smoothstep(0.24, 0.90, clearR);
       if (blurQuality > 0.5 && blurAmt > 0.015) {
-        vec2 dir = (vUv - 0.5) * (0.011 + 0.008 * boost) * blurAmt;
-        vec3 acc = c * 0.34;
-        float wsum = 0.34;
+        vec2 radDir = (vUv - 0.5) * (0.011 + 0.008 * boost);
         if (blurQuality > 1.5) {
-          // 5-tap High quality radial motion blur
-          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.35, 0.001, 0.999)).rgb * 0.22;
-          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.70, 0.001, 0.999)).rgb * 0.17;
-          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.05, 0.001, 0.999)).rgb * 0.13;
-          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.45, 0.001, 0.999)).rgb * 0.09;
-          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.85, 0.001, 0.999)).rgb * 0.05;
-          wsum = 1.0;
+          // 7-tap High quality radial + directional cornering motion blur (centre stays readable)
+          vec2 dir = (radDir + vec2(turnVel * 0.009, 0.0)) * blurAmt;
+          vec3 acc = c * 0.24;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.26, 0.001, 0.999)).rgb * 0.19;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.54, 0.001, 0.999)).rgb * 0.16;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 0.84, 0.001, 0.999)).rgb * 0.13;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.16, 0.001, 0.999)).rgb * 0.11;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.50, 0.001, 0.999)).rgb * 0.08;
+          acc += texture2D(tDiffuse, clamp(vUv - dir * 1.86, 0.001, 0.999)).rgb * 0.055;
+          acc += texture2D(tDiffuse, clamp(vUv + dir * 0.28, 0.001, 0.999)).rgb * 0.035;
+          c = acc;
         } else {
           // 3-tap Medium quality radial motion blur
+          vec2 dir = radDir * blurAmt;
+          vec3 acc = c * 0.34;
           acc += texture2D(tDiffuse, clamp(vUv - dir * 0.55, 0.001, 0.999)).rgb * 0.30;
           acc += texture2D(tDiffuse, clamp(vUv - dir * 1.15, 0.001, 0.999)).rgb * 0.22;
           acc += texture2D(tDiffuse, clamp(vUv - dir * 1.75, 0.001, 0.999)).rgb * 0.14;
-          wsum = 1.0;
+          c = acc;
         }
-        c = acc / wsum;
         // Subtle peripheral chromatic dispersion during high-speed / boost
         float ca = (0.0014 + 0.0022 * boost) * blurAmt;
         if (ca > 0.0004) {
@@ -138,6 +146,10 @@ export const GradeShader = {
         }
         vec3 lineCol = mix(vec3(0.98, 0.99, 1.0), vec3(1.0, 0.93, 0.78), clamp(boost * 1.1, 0.0, 1.0));
         c = mix(c, lineCol, on * (0.17 * speed + 0.11 * boost));
+      }
+      // Subtle 8-bit anti-banding dither on High (clears sky/fog gradient steps)
+      if (blurQuality > 1.5) {
+        c += (h21(gl_FragCoord.xy + fract(time) * 17.0) - 0.5) / 255.0;
       }
       gl_FragColor = vec4(c, s.a);
     }`,
@@ -239,7 +251,7 @@ export class PostFx {
     this.preset = null; this.gfx = null; this.config = null; this._topo = null;
     this.w = 1; this.h = 1; this.dpr = 1;
     this.ao = null; this.bloom = null; this.grade = null; this.aaPass = null;
-    this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0, boost: 0, blurQuality: 2, sunX: 0.5, sunY: 0.5, sunVis: 0, sunCol: [1, 0.85, 0.65] };
+    this.fx = { rain: 0, time: 0, sat: 1, tint: [1, 1, 1], speed: 0, boost: 0, turnVel: 0, blurQuality: 2, sunX: 0.5, sunY: 0.5, sunVis: 0, sunCol: [1, 0.85, 0.65] };
     this.mood = { exposure: 1, bloom: 1, aoBlend: 0.6, contrast: 1.12, sat: 1.1, vignette: 0.18, threshold: 1 };
     this.pmrem = new THREE.PMREMGenerator(renderer); this.envs = {};
   }
@@ -296,9 +308,7 @@ export class PostFx {
       this.ao = null;
       if (ao !== 'off') {
         this.ao = new SceneGTAOPass(this.scene, this.camera, this.w, this.h);
-        // small world radius: darkens contacts and creases (car on road, barrier foot, crowd rows), never a screen-wide grey veil
-        this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
-        this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
+        this._tuneAo(ao);
         this.ao.blendIntensity = this.mood.aoBlend;
         this.composer.addPass(this.ao);
       }
@@ -317,9 +327,21 @@ export class PostFx {
       this.applySize();
       this.setMood(this.mood);
     } else if (!prev || prev.aoScale !== aoScale || prev.bloomSpec !== bloomSpec) {
+      if (this.ao) this._tuneAo(ao);
       if (this.bloom && bloomSpec) this.bloom.radius = bloomSpec.radius;
       this.applySize();
       this.setMood(this.mood);
+    }
+  }
+  /** Tune GTAO sampling & denoiser quality: Full (High) gets 16-sample crisp contact AO with main's radius/falloff; Half (Medium) stays fast at 12 samples. */
+  _tuneAo(ao) {
+    if (!this.ao) return;
+    if (ao === 'full') {
+      this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 16, distanceFallOff: 0.5, screenSpaceRadius: false });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 16 });
+    } else {
+      this.ao.updateGtaoMaterial({ radius: 0.72, distanceExponent: 1.6, thickness: 1, scale: 1, samples: 12, distanceFallOff: 0.5, screenSpaceRadius: false });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, rings: 2, samples: 12 });
     }
   }
   /** (re)build the pass chain for a quality preset */
@@ -359,6 +381,7 @@ export class PostFx {
     const U = this.grade.uniforms, f = this.fx;
     U.rain.value = f.rain; U.time.value = f.time; U.sat.value = f.sat * this.mood.sat; U.tint.value.set(f.tint[0], f.tint[1], f.tint[2]); U.speed.value = f.speed;
     U.boost.value = f.boost ?? 0;
+    U.turnVel.value = f.turnVel ?? 0;
     U.blurQuality.value = f.blurQuality ?? 2;
     U.sunPos.value.set(f.sunX ?? 0.5, f.sunY ?? 0.5);
     U.sunVis.value = f.sunVis ?? 0;

@@ -841,16 +841,25 @@ const lum = (hex) => { _c.set(hex); return 0.3 * _c.r + 0.59 * _c.g + 0.11 * _c.
 export const rimColor = (team) => (lum(team.c2) > 0.28 ? team.c2 : lum(team.c1) > 0.28 ? team.c1 : 0xe8e8f0);
 const compoundRing = { dry: 0xf2f2f6, wet: 0x2f8fff };
 
-// ---------------------------------------------------------------- lamps (brake + rain light), vertex colours rewritten per frame
-const LAMP_QUADS = 3; // 0,1 = brake lamps (left/right), 2 = rain light; each = core + glow quad
+// ---------------------------------------------------------------- lamps (brake + rain light + exhaust boost + hot brake discs), vertex colours rewritten per frame
+const LAMP_QUADS = 8; // 0,1 = brake lamps (L/R), 2 = rain light, 3 = boost exhaust flame, 4..7 = glowing carbon brake discs (FL/FR/RL/RR)
 function lampGeometry(cls) {
   const sw = cls === 'speedway', z = sw ? -2.512 : -2.412, yb = sw ? 0.52 : 0.5, g = new THREE.BufferGeometry();
-  const pos = [], spots = [[0.15, yb, z], [-0.15, yb, z], [0, yb - 0.1, z]];
-  for (let i = 0; i < LAMP_QUADS; i++) {
+  const pos = [], spots = [[0.15, yb, z], [-0.15, yb, z], [0, yb - 0.1, z], [0, yb - 0.06, z - 0.03]];
+  for (let i = 0; i < 4; i++) {
     const [x, y, zz] = spots[i];
     for (const sc of [1, 2.4]) { // core, glow
-      const w = (i === 2 ? 0.07 : 0.085) * sc, h = (i === 2 ? 0.05 : 0.06) * sc;
+      const w = (i === 3 ? 0.075 : i === 2 ? 0.07 : 0.085) * sc, h = (i === 3 ? 0.075 : i === 2 ? 0.05 : 0.06) * sc;
       pos.push(x - w, y - h, zz, x + w, y - h, zz, x + w, y + h, zz, x - w, y - h, zz, x + w, y + h, zz, x - w, y + h, zz);
+    }
+  }
+  // 4 brake disc glow quads tucked inboard of the wheel spokes (YZ planes facing outward so they shine through the open spokes)
+  const W = WHEEL_POS[sw ? 'speedway' : 'gp'], R = WHEEL_R[sw ? 'speedway' : 'gp'];
+  for (let wi = 0; wi < 4; wi++) {
+    const [wx, wz] = W[wi], sx = Math.sign(wx), x = wx + sx * (sw ? 0.15 : 0.13);
+    for (const sc of [1, 1.55]) {
+      const r = R * 0.34 * sc;
+      pos.push(x, R - r, wz - r, x, R - r, wz + r, x, R + r, wz + r, x, R - r, wz - r, x, R + r, wz + r, x, R + r, wz - r);
     }
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -858,20 +867,49 @@ function lampGeometry(cls) {
   return g;
 }
 
-/** Soft rounded-rect contact shadow alpha map (canvas in the browser; plain white 1x1 in Node so tests stay WebGL/canvas-free). */
+/** Sculpted open-wheel contact shadow alpha map (chassis floor + 4 tyre patches + front/rear wing occlusion; 0 extra draw calls). */
 function blobTexture() {
   if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
-  const g = c.getContext?.('2d'), img = g?.createImageData?.(64, 128);
+  const W = 128, H = 256;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext?.('2d'), img = g?.createImageData?.(W, H);
   if (!img) return null; // stub canvas (tests)
-  for (let y = 0; y < 128; y++) for (let x = 0; x < 64; x++) {
-    const u = Math.abs((x + 0.5) / 32 - 1), v = Math.abs((y + 0.5) / 64 - 1);
-    const d = Math.pow(Math.pow(u, 4) + Math.pow(v, 4), 0.25); // superellipse: car-shaped, not a circle
-    const a = Math.max(0, Math.min(1, (1 - d) / 0.32)); // tighter falloff: a dense core under the floor, short soft edge
-    const k = (y * 64 + x) * 4; img.data[k] = img.data[k + 1] = img.data[k + 2] = 255; img.data[k + 3] = Math.round(255 * a * a * (3 - 2 * a));
+  const sm = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+  const ell = (u, v, cx, cz, rx, rz, soft = 0.45) => {
+    const d = Math.hypot((u - cx) / rx, (v - cz) / rz);
+    return 1 - sm(1 - soft, 1, d);
+  };
+  const rbox = (u, v, cx, cz, hx, hz, p = 4, soft = 0.36) => {
+    const d = Math.pow(Math.pow(Math.abs((u - cx) / hx), p) + Math.pow(Math.abs((v - cz) / hz), p), 1 / p);
+    return 1 - sm(1 - soft, 1, d);
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    // u in [-1, 1] across 2.7 m width; v in [-1, 1] along 5.8 m length (+v = nose/front, -v = rear)
+    const u = ((x + 0.5) / W) * 2 - 1;
+    const v = 1 - ((y + 0.5) / H) * 2;
+    // Dense under-floor / sidepod core
+    let a = rbox(u, v, 0, -0.04, 0.54, 0.66, 3.2, 0.42) * 0.92;
+    // Tapered nose cone shadow
+    a = Math.max(a, ell(u, v, 0, 0.56, 0.24, 0.34, 0.5) * 0.72);
+    // Front wing + rear wing soft ground occlusion
+    a = Math.max(a, rbox(u, v, 0, 0.80, 0.72, 0.14, 3.0, 0.55) * 0.42);
+    a = Math.max(a, rbox(u, v, 0, -0.76, 0.68, 0.16, 3.0, 0.55) * 0.48);
+    // 4 crisp tyre contact patches at open-wheel corners
+    for (const sx of [-1, 1]) {
+      a = Math.max(a, ell(u, v, sx * 0.72, 0.58, 0.26, 0.20, 0.55) * 0.88);
+      a = Math.max(a, ell(u, v, sx * 0.77, -0.52, 0.27, 0.21, 0.55) * 0.92);
+    }
+    // Soft outer ambient skirt so edges never clip at the quad border
+    const edge = 1 - sm(0.76, 1.0, Math.max(Math.abs(u), Math.abs(v)));
+    a = Math.min(1, a * edge);
+    const k = (y * W + x) * 4;
+    img.data[k] = img.data[k + 1] = img.data[k + 2] = 255;
+    img.data[k + 3] = Math.round(255 * a);
   }
   g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c); return t;
+  const t = new THREE.CanvasTexture(c);
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  return t;
 }
 // ---------------------------------------------------------------- materials (shared across all cars)
 // One body material and one wheel material for every car (4 draws per car). The per-vertex surface id `aSurf` (SURF.*) picks
@@ -880,9 +918,9 @@ function blobTexture() {
 //   carbon 0.45 / 0.20 / coat 0.3   plus a faint twill weave (fades out with pixel footprint, so it never shimmers at race distance)
 //   metal  0.30 / 0.90              wishbones, mirror glass, rim lips, spokes, brake discs (env reflection lifted: metal has no diffuse)
 //   glass  0.05 / 0    / coat 1.0   visor, aeroscreen
-//   rubber 0.85 / 0                 tyres
+//   rubber 0.85 / 0                 tyres (scrubbed tread sheen vs matte sidewall)
 // The weave runs in car space (not world space): a world-space pattern would swim across the bodywork as the car moves.
-const uCarWet = { value: 0 };
+const uCarWet = { value: 0 }, uCarHigh = { value: 1 }, uCarTime = { value: 0 };
 function surfaceShader(mat, physical) {
   const pick = (paint, carbon, metal, glass, rubber, matte = paint, flake = paint, chrome = paint) => `(sPaint * ${paint.toFixed(3)} + sCarbon * ${carbon.toFixed(3)} + sMetal * ${metal.toFixed(3)} + sGlass * ${glass.toFixed(3)} + sRubber * ${rubber.toFixed(3)} + sMatte * ${matte.toFixed(3)} + sFlake * ${flake.toFixed(3)} + sChrome * ${chrome.toFixed(3)})`;
   // body paint follows the brief; a "painted" wheel part (white marker spoke, hub nut) is satin alloy paint without clear-coat
@@ -890,11 +928,13 @@ function surfaceShader(mat, physical) {
   const metal = physical ? pick(0.05, 0.2, 0.9, 0, 0, 0, 0.72, 1) : pick(0.25, 0.2, 0.9, 0, 0);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCarWet = uCarWet;
+    sh.uniforms.uCarHigh = uCarHigh;
+    sh.uniforms.uCarTime = uCarTime;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aSurf;\nvarying float vSurf;\nvarying vec3 vCarP;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = aSurf; vCarP = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSurf;\nvarying vec3 vCarP;\nuniform float uCarWet;')
+      .replace('#include <common>', '#include <common>\nvarying float vSurf;\nvarying vec3 vCarP;\nuniform float uCarWet, uCarHigh, uCarTime;')
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         float sId = floor(vSurf + 0.5);
         float sCarbon = float(sId == 1.0), sMetal = float(sId == 2.0), sGlass = float(sId == 3.0), sRubber = float(sId == 4.0);
@@ -905,6 +945,12 @@ function surfaceShader(mat, physical) {
           // Subtle vertical contact occlusion near the floor / bargeboards for grounded 3D bodywork depth
           float floorAO = mix(0.84, 1.0, smoothstep(0.08, 0.36, vCarP.y));
           diffuseColor.rgb *= floorAO;
+          // Rubber tyre detail: scrubbed racing tread is slightly smoother than matte sidewalls
+          if (sRubber > 0.5) {
+            float rad = length(vCarP.yz);
+            float treadZone = smoothstep(0.30, 0.36, rad);
+            roughnessFactor = mix(roughnessFactor, 0.68, treadZone * 0.55);
+          }
           // carbon twill: 8 mm tows, alternate cells run along x / y; only drawn while a tow covers a few pixels
           vec2 wv = (vCarP.xz + vCarP.y * vec2(0.71, 0.53)) * 125.0;
           float wFade = sCarbon * (1.0 - smoothstep(0.25, 0.7, max(fwidth(wv.x), fwidth(wv.y))));
@@ -922,6 +968,20 @@ function surfaceShader(mat, physical) {
             float glint = smoothstep(0.82, 0.98, fh) * fFade;
             roughnessFactor = max(0.08, roughnessFactor - glint * 0.22);
             diffuseColor.rgb *= 1.0 + glint * 0.16;
+          }
+          // High-only brushed metal micro-sheen + wind-streaked raindrop beading on wet bodywork
+          if (uCarHigh > 0.5) {
+            if (sMetal > 0.5) {
+              float brush = sin((vCarP.x + vCarP.z) * 140.0) * 0.5 + 0.5;
+              roughnessFactor = clamp(roughnessFactor + (brush - 0.5) * 0.06, 0.08, 0.6);
+            }
+            if (uCarWet > 0.05) {
+              vec2 bd = vec2(vCarP.x * 32.0, vCarP.z * 11.0 + uCarTime * 4.5);
+              vec2 bi = floor(bd), bf = fract(bd) - 0.5;
+              float bh = fract(sin(dot(bi, vec2(91.7, 263.3))) * 43758.5453);
+              float bead = smoothstep(0.32, 0.08, length(bf * vec2(1.0, 0.45))) * step(0.55, bh) * uCarWet;
+              roughnessFactor = max(0.03, roughnessFactor - bead * 0.16);
+            }
           }
           // Wet rain sheen: dampens diffuse slightly and tightens roughness on bodywork and rubber
           if (uCarWet > 0.02) {
@@ -953,7 +1013,7 @@ function surfaceShader(mat, physical) {
         material.clearcoatRoughness = min(mix(${pick(0.16, 0.3, 0.3, 0.045, 0.3)}, 0.06, uCarWet * 0.7) + geometryRoughness, 1.0);
         #endif`);
   };
-  mat.customProgramCacheKey = () => 'carSurf' + (physical ? 'P' : 'S');
+  mat.customProgramCacheKey = () => 'carSurfV2' + (physical ? 'P' : 'S');
   return mat;
 }
 // glossy clear-coated paint (vertex colours carry livery, glass and trim); env map + sun give the reflections. The uniform values
@@ -969,11 +1029,13 @@ const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THR
 const shadowGeo = new THREE.PlaneGeometry(2.7, 5.8).rotateX(-Math.PI / 2);
 
 // ---------------------------------------------------------------- geometry cache
-let wheelLod = 0, bodyLod = 0;
+let wheelLod = 0, bodyLod = 0, wheelShadow = false;
 /** Body level of detail for cars built from now on (1 = Low tier: the lighter single-loft body). Existing cars: car.syncBodyLod(). */
 export const setBodyLod = (l) => { bodyLod = l ? 1 : 0; };
 /** Wheel level of detail for cars built / re-tyred from now on (1 = Low tier: half the segments). Existing cars: car.syncWheelLod(). */
 export const setWheelLod = (l) => { wheelLod = l ? 1 : 0; };
+/** Enable wheel shadow casting (High tier only; Low/Med stay false). */
+export const setWheelShadow = (on) => { wheelShadow = !!on; };
 const bodyCache = new Map(), wheelCache = new Map(), lampCache = new Map();
 // Custom cars (the editor rebuilds one per tap) are kept to the most recent few. Disposing only frees GPU buffers:
 // three uploads them again if a car on screen still uses the geometry.
@@ -1024,7 +1086,7 @@ export function makeCar(cls, team, isPlayer = false, ghost = false, teamIndex = 
   // fixed instance bounds (all 4 wheels incl. steer / bump / flat-spot margin) so off-screen cars' wheels are culled like their bodies
   { const P = WHEEL_POS[k], R = WHEEL_R[k], zc = (P[0][1] + P[2][1]) / 2, ex = Math.max(...P.map((q) => Math.abs(q[0]))) + WHEEL_W[k] / 2 + 0.15;
     wheelMeshInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, R, zc), Math.hypot(ex, (P[0][1] - P[2][1]) / 2 + R + 0.15, R + 0.1)); }
-  wheelMeshInst.castShadow = false; wheelMeshInst.receiveShadow = false; wheelMeshInst.name = 'wheels';
+  wheelMeshInst.castShadow = !ghost && wheelShadow; wheelMeshInst.receiveShadow = !ghost && wheelShadow; wheelMeshInst.name = 'wheels';
   pivot.add(wheelMeshInst);
   const wheels = WHEEL_POS[k].map(([x, z], i) => ({ i, x, z, y: WHEEL_R[k], front: i < 2, left: x > 0, steer: 0, spin: 0, bump: 0, visible: true, mesh: wheelMeshInst }));
   const frontPivots = [wheels[0], wheels[1]];
@@ -1049,13 +1111,14 @@ export function makeCar(cls, team, isPlayer = false, ghost = false, teamIndex = 
     group, pivot, body, wheels, frontPivots, wheelMesh: wheelMeshInst, lamps, brakeLight, rainLight, mark, cls: k, ghost, shadow, team, teamIndex,
     number: numberOf(team, teamIndex), tire: 'dry',
     // animation state (visual only)
-    anim: { pitch: 0, roll: 0, bob: 0, kerbMix: 0, steer: 0, t: 0, dist: 0, rainPhase: 0, bumpPhase: 0, vib: 0 },
+    anim: { pitch: 0, roll: 0, bob: 0, kerbMix: 0, steer: 0, t: 0, dist: 0, rainPhase: 0, bumpPhase: 0, vib: 0, brakeHeat: 0, boostGlow: 0 },
     setTire(compound) {
       if (compound === car.tire) return;
       car.tire = compound; wheelMeshInst.geometry = wheelGeometry(k, team, compound);
     },
     syncWheelLod() { wheelMeshInst.geometry = wheelGeometry(k, team, car.tire); },
     syncBodyLod() { body.geometry = bodyGeometry(k, team, teamIndex); },
+    syncShadow(on = wheelShadow) { wheelMeshInst.castShadow = !ghost && !!on; wheelMeshInst.receiveShadow = !ghost && !!on; },
   };
   writeWheels(car);
   return car;
@@ -1142,12 +1205,17 @@ export function animateCar(car, st, dt) {
   car.pivot.position.y = (st.lift || 0) + a.bob + Math.abs(vib) * 0.5;
   // contact shadow: follows the road plane only (not chassis dive/roll, bob, vibration or the pit-jack lift), so it never hovers or sinks
   car.shadow.rotation.x = -(st.pitch || 0); car.shadow.rotation.z = st.roll || 0;
-  // --- lamps
+  // --- lamps + glowing carbon brake discs + boost exhaust plasma
   const braking = (st.brake || 0) > 0.05 || (st.longAcc || 0) < -9;
   car.brakeLight.on = braking; car.brakeLight.intensity = braking ? 1 : 0;
   const rainOn = (st.rain || 0) > 0.25;
   a.rainPhase += dt;
   car.rainLight.on = rainOn; car.rainLight.intensity = rainOn ? (Math.sin(a.rainPhase * 11) > 0 ? 1 : 0.15) : 0;
+  const heatIn = braking && Math.abs(v) > 18 ? clamp((Math.abs(v) / 70) * Math.max(st.brake || 0, clamp(-(st.longAcc || 0) / 35, 0, 1)), 0, 1) : 0;
+  const hk = 1 - Math.exp(-Math.min(dt, 0.1) * (heatIn > (a.brakeHeat || 0) ? 5.5 : 1.4));
+  a.brakeHeat = (a.brakeHeat || 0) + (heatIn - (a.brakeHeat || 0)) * hk;
+  const bTarget = st.boosting ? 1 : 0;
+  a.boostGlow = (a.boostGlow || 0) + (bTarget - (a.boostGlow || 0)) * (1 - Math.exp(-Math.min(dt, 0.1) * (bTarget ? 14 : 6)));
   if (!car.ghost) writeLamps(car);
   writeWheels(car);
   return car;
@@ -1165,6 +1233,23 @@ function writeLamps(car) {
   for (let q = 0; q < 2; q++) setLamp(arr, q, 0.35 + 0.65 * b, 0.03 + 0.12 * b, 0.03 + 0.05 * b, 0.9, 0.26 * b);
   const w = r > 0.5 ? 0.5 : 0;
   setLamp(arr, 2, 0.4 + 0.6 * r, 0.04 + w, 0.04 + w, 0.9, 0.3 * r);
+  // quad 3: boost exhaust blue-gold flame core
+  const bg = car.anim.boostGlow || 0;
+  if (bg > 0.02) {
+    const fl = 0.82 + 0.18 * Math.sin(car.anim.t * 48);
+    setLamp(arr, 3, 0.95 * bg * fl, 0.65 * bg * fl, 1.0 * bg * fl, 0.85 * bg, 0.32 * bg);
+  } else {
+    setLamp(arr, 3, 0, 0, 0, 0, 0);
+  }
+  // quads 4..7: heated carbon brake rotors glowing deep orange-red through the wheel spokes
+  const bh = car.anim.brakeHeat || 0;
+  if (bh > 0.18) {
+    const k = clamp((bh - 0.18) / 0.82, 0, 1);
+    const rr = 0.85 * k + 0.15 * k * k, gg = 0.24 * k * k, bb = 0.03 * k * k;
+    for (let q = 4; q < 8; q++) setLamp(arr, q, rr, gg, bb, 0.72 * k, 0.22 * k);
+  } else {
+    for (let q = 4; q < 8; q++) setLamp(arr, q, 0, 0, 0, 0, 0);
+  }
   col.needsUpdate = true;
 }
 
@@ -1183,8 +1268,13 @@ export function setCarEnv(tex) {
   bodyMat.envMap = wheelMat.envMap = decalMat.envMap = tex || null; // the renderer notices the envMap swap itself (no needsUpdate / recompile churn)
 }
 /** Dynamic rain wetness on cars (0 = dry, 1 = soaked): boosts clearcoat gloss and Fresnel rain sheen across bodywork and tyres. */
-export function setCarWet(wet = 0) {
+export function setCarWet(wet = 0, time = null) {
   uCarWet.value = clamp(wet || 0, 0, 1);
+  if (time !== null) uCarTime.value = time;
+}
+/** Toggle High-tier car shader detail (brushed alloy micro-sheen, wind-streaked raindrop beading). */
+export function setCarHigh(on = true) {
+  uCarHigh.value = on ? 1 : 0;
 }
 export const sharedMaterials = { bodyMat, wheelMat, shadowMat, ghostMat, lampMat };
 
