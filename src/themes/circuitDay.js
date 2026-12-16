@@ -12,6 +12,7 @@ import { kit } from './sceneryKit.js';
 import { broadleaf, conifer, palm, shrub, cactus, tuft, farTree, leafAtlas, cardSided } from './foliage.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeGeometries, P, strip, wall, rng, C, Builder, bake, beam, BOX, brandTexture, worldDetail, roadSurface, fenceTexture, vnoise, fbm2, _m, _q, _v, _s, _e } from './builder.js';
+import { gantryLegOffsets, dressPitBay, pitBayFloor, crewPersonGeometry, lollipopSignGeometry, CREW_ROLES } from './pitRow.js';
 
 /** Look of the environment. Other themes (desertNight.js, coastal.js) pass overrides; everything else is shared. */
 export const DAY_STYLE = {
@@ -694,6 +695,7 @@ export function createCircuitDay(styleOverrides) {
       // team-coloured box pad
       const tc = mixC(TEAMS[t].c1, 0x000000, 0.08); // paint albedo <= 0.8 (white team pads too)
       mark.quad(at(s - 5, hw + 10.2, 0.04), at(s + 5, hw + 10.2, 0.04), at(s + 5, hw + 12.8, 0.04), at(s - 5, hw + 12.8, 0.04), tc);
+      pitBayFloor(mark, at, T, t, mixC(TEAMS[t].c2, 0x000000, 0.22)); // white team accents stay at or under 0.8 albedo
     }
     addMesh(vergeB, mats.verge, 'verge').geometry.setAttribute('aMow', new THREE.Float32BufferAttribute(vergeX, 1));
     addMesh(pitB, mats.pit, 'pitlane');
@@ -928,19 +930,22 @@ export function createCircuitDay(styleOverrides) {
     const skin = [0xf1c9a0, 0xd9a273, 0xa8704a, 0x7a4a2d];
     const spectators = []; // [x,y,z,yaw,shirt,skin]
     const flagSpots = []; // [x,y,z,yaw,color]
-    // start/finish gantry: truss and bezels live in the shared prop mesh; the five pods are one vertex-colour mesh
+    // start/finish gantry: truss and bezels live in the shared prop mesh; the five pods are one vertex-colour mesh.
+    // The pit-side leg used to stand at the white line + 2.55 m, inside the lane (cars drive at +4.5 m), so every
+    // car down the pit lane clipped the foot. It now stands in the apron, past the boxes.
     {
       const hw = T.halfAt(0), th = T.thetaAt(0);
       const STEEL = 0x9aa1ab, DARK = 0x12151c, BEZEL = 0x07080c;
-      const span = (hw + 2.55) * 2;
+      const legs = gantryLegOffsets(hw);
+      const span = legs.pit - legs.outer;
       props.surface(0.6, 0.38); // painted steel truss: metallic sheen, sky highlights
-      for (const sd of [1, -1]) {
-        const p = T.at(0, sd * (hw + 2.55));
+      for (const d of [legs.pit, legs.outer]) {
+        const p = T.at(0, d);
         props.box(p.x, p.y + 4.7, p.z, 0.72, 9.4, 0.72, th, STEEL);
         props.box(p.x, p.y + 0.35, p.z, 1.45, 0.7, 1.45, th, DARK);
         props.box(p.x, p.y + 9.28, p.z, 1.05, 0.55, 1.05, th, DARK);
       }
-      const p0 = T.at(0, 0);
+      const p0 = T.at(0, (legs.pit + legs.outer) / 2);
       props.box(p0.x, p0.y + 9.72, p0.z, span + 1.1, 0.55, 0.95, th, STEEL);
       props.box(p0.x, p0.y + 10.08, p0.z, span + 1.35, 0.16, 1.15, th, 0xd7dbe2);
       props.box(p0.x, p0.y + 9.32, p0.z, span, 0.18, 1.2, th, DARK);
@@ -1109,14 +1114,12 @@ export function createCircuitDay(styleOverrides) {
       for (const e of [-1, 1]) { LB(facadeB, 0, 14.6, fm + e * 15, 0.16, 4.4, 0.16, PIT.trim); LB(facadeB, 0, 16.9, fm + e * 15, 0.3, 0.2, 0.3, PIT.accent); }
       facadeB.surface();
       TEAMS.forEach((t, k) => {
-        const s = T.boxU(k), p = T.at(s, face - 0.15);
-        props.box(p.x, p.y + 1.9, p.z, 0.4, 3.8, 11.5, th, PIT.door); // garage door
-        props.box(p.x, p.y + 4.2, p.z, 0.5, 0.9, 11.5, th, t.c1);
-        props.box(p.x, p.y + 4.9, p.z, 0.55, 0.3, 11.5, th, t.c2);
+        const s = T.boxU(k);
         const fBay = fOf(s);
+        dressPitBay({ props, hi: facadeXB, track: T, s, yaw: th, face, hw, team: t, index: k, door: PIT.door });
         LB(facadeB, 10.55, 4.15, fBay, 1.7, 0.14, 10.6, PIT.awning); // canopy flap over the bay
         LB(facadeB, 10.7, 3.95, fBay, 1.35, 0.1, 10.4, t.c1);
-        const q = T.at(s, hw + 12.5); props.box(q.x, q.y + 0.4, q.z, 1.4, 0.8, 1.4, th, t.c1);
+        LB(facadeB, 10.82, 3.72, fBay, 1.15, 0.08, 9.6, t.c2);
         // rooftop unit + team banner on the roof
         const rp = T.at(s, face + 9); props.box(rp.x, rp.y + 10.6, rp.z, 3, 1.4, 4, th, PIT.trim); // on the upper-storey roof
         props.box(rp.x, rp.y + 11.5, rp.z, 1.2, 0.4, 1.2, th, t.c2);
@@ -2275,17 +2278,12 @@ export function createCircuitDay(styleOverrides) {
     const rg = mergeGeometries([bake(BOX, 0, 0, 5.3, 0xffe14a, 0, 11, 0.06, 0.6), bake(BOX, 0, 0, -5.3, 0xffe14a, 0, 11, 0.06, 0.6), bake(BOX, 5.3, 0, 0, 0xffe14a, 0, 0.6, 0.06, 11), bake(BOX, -5.3, 0, 0, 0xffe14a, 0, 0.6, 0.06, 11)]);
     boxRing = new THREE.Mesh(keep(rg), keep(new THREE.MeshBasicMaterial({ vertexColors: true, fog: false })));
     boxRing.visible = false; boxRing.frustumCulled = false; group.add(boxRing);
-    // crew: 4 tyre changers, 2 jack men, 1 lollipop; each a merged vertex-coloured mesh
-    const personGeo = (c1, c2) => mergeGeometries([
-      bake(BOX, 0, 0.45, 0, 0x22252d, 0, 0.55, 0.9, 0.35), bake(BOX, 0, 1.15, 0, c1, 0, 0.7, 0.8, 0.4),
-      bake(BOX, 0.45, 1.2, 0, c2, 0, 0.2, 0.7, 0.25), bake(BOX, -0.45, 1.2, 0, c2, 0, 0.2, 0.7, 0.25),
-      bake(BOX, 0, 1.85, 0, 0xf4f4f4, 0, 0.5, 0.45, 0.5),
-    ]);
+    // crew: 4 tyre changers, 2 jack men, 1 lollipop; each a merged vertex-coloured mesh in the team's colours
     const crewMat = keep(std({ vertexColors: true }));
     const team = TEAMS[0];
-    crewRig = { group: new THREE.Group(), people: [], tires: [], jacks: [], sign: null, teamMat: crewMat, ready: false };
-    for (let i = 0; i < 7; i++) {
-      const m = new THREE.Mesh(keep(personGeo(team.c1, team.c2)), crewMat); m.castShadow = true; m.frustumCulled = false;
+    crewRig = { group: new THREE.Group(), people: [], tires: [], jacks: [], sign: null, teamMat: crewMat, roles: CREW_ROLES, ready: false };
+    for (let i = 0; i < CREW_ROLES.length; i++) {
+      const m = new THREE.Mesh(keep(crewPersonGeometry(team.c1, team.c2, CREW_ROLES[i])), crewMat); m.castShadow = true; m.frustumCulled = false;
       crewRig.group.add(m); crewRig.people.push(m);
     }
     for (let i = 0; i < 4; i++) {
@@ -2296,7 +2294,7 @@ export function createCircuitDay(styleOverrides) {
       const j = new THREE.Mesh(keep(mergeGeometries([bake(BOX, 0, 0.25, 0, 0xffd21f, 0, 0.8, 0.5, 0.8), bake(BOX, 0, 0.9, 0, 0x555a66, 0, 0.25, 1.0, 0.25)])), keep(std({ vertexColors: true })));
       j.castShadow = true; j.frustumCulled = false; crewRig.group.add(j); crewRig.jacks.push(j);
     }
-    const sign = new THREE.Mesh(keep(mergeGeometries([bake(BOX, 0, 1.4, 0, 0x555a66, 0, 0.3, 2.8, 0.3), bake(BOX, 0, 2.9, 0, 0xffffff, 0, 1.3, 1.3, 0.1)])), keep(new THREE.MeshBasicMaterial({ vertexColors: true })));
+    const sign = new THREE.Mesh(keep(lollipopSignGeometry(team.c1, team.c2)), keep(new THREE.MeshBasicMaterial({ vertexColors: true })));
     sign.frustumCulled = false; crewRig.group.add(sign); crewRig.sign = sign;
     const signLamp = new THREE.Mesh(keep(new THREE.BoxGeometry(1.0, 1.0, 0.14)), keep(new THREE.MeshBasicMaterial({ color: 0xe6261f })));
     signLamp.position.set(0, 2.9, 0.07); sign.add(signLamp); crewRig.signLamp = signLamp;
@@ -2338,7 +2336,8 @@ export function createCircuitDay(styleOverrides) {
         const teamKey = I.teamIndex + ':' + tm.c1 + ':' + tm.c2;
         if (crewRig.teamKey !== teamKey) {
           crewRig.teamKey = teamKey;
-          crewRig.people.forEach((p) => { p.geometry.dispose(); p.geometry = mergeGeometries([bake(BOX, 0, 0.45, 0, 0x22252d, 0, 0.55, 0.9, 0.35), bake(BOX, 0, 1.15, 0, tm.c1, 0, 0.7, 0.8, 0.4), bake(BOX, 0.45, 1.2, 0, tm.c2, 0, 0.2, 0.7, 0.25), bake(BOX, -0.45, 1.2, 0, tm.c2, 0, 0.2, 0.7, 0.25), bake(BOX, 0, 1.85, 0, 0xf4f4f4, 0, 0.5, 0.45, 0.5)]); });
+          crewRig.people.forEach((p, i) => { p.geometry.dispose(); p.geometry = crewPersonGeometry(tm.c1, tm.c2, crewRig.roles[i]); });
+          crewRig.sign.geometry.dispose(); crewRig.sign.geometry = lollipopSignGeometry(tm.c1, tm.c2);
         }
         const wheelX = [1.05, -1.05, 1.15, -1.15], wheelZ = [1.9, 1.9, -1.65, -1.65];
         for (let k = 0; k < 4; k++) {

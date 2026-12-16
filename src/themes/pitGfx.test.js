@@ -33,13 +33,15 @@ function cost(scene) {
 // Citadel Low's uncullable sum is below the previous lock. Medium/High draw counts follow the finer sectors and one
 // far-scenery mesh per tree variant. Low draw counts are unchanged because those meshes stay hidden.
 // Citadel re-baselined for the single-S Squeeze: scenery is placed around the road, so the moved walls changed it.
+// Pit row: team bays (door, banner, one apron prop, floor marks, and the Medium/High extras on the existing
+// hi-detail mesh) add 2328 triangles and no draw calls. The gantry leg only moved.
 const BEFORE = {
-  citadel: { 0: { tris: 1371060, shadow: 80 }, 1: { tris: 1069345, shadow: 461 }, 2: { tris: 1386660, shadow: 461 } },
-  highpine: { 0: { tris: 1121958, shadow: 74 }, 1: { tris: 879980, shadow: 458 }, 2: { tris: 1126158, shadow: 458 } },
-  dripwood: { 0: { tris: 1279688, shadow: 73 }, 1: { tris: 1002084, shadow: 439 }, 2: { tris: 1295288, shadow: 439 } },
-  desert: { 0: { tris: 578334, shadow: 91 }, 1: { tris: 510730, shadow: 156 }, 2: { tris: 583734, shadow: 156 } },
-  lampwick: { 0: { tris: 291260, shadow: 78 }, 1: { tris: 257662, shadow: 106 }, 2: { tris: 291260, shadow: 106 } },
-  coastal: { 0: { tris: 974756, shadow: 84 }, 1: { tris: 831584, shadow: 329 }, 2: { tris: 986756, shadow: 329 } },
+  citadel: { 0: { tris: 1373388, shadow: 80 }, 1: { tris: 1071673, shadow: 461 }, 2: { tris: 1388988, shadow: 461 } },
+  highpine: { 0: { tris: 1124286, shadow: 74 }, 1: { tris: 882308, shadow: 458 }, 2: { tris: 1128486, shadow: 458 } },
+  dripwood: { 0: { tris: 1282016, shadow: 73 }, 1: { tris: 1004412, shadow: 439 }, 2: { tris: 1297616, shadow: 439 } },
+  desert: { 0: { tris: 580662, shadow: 91 }, 1: { tris: 513058, shadow: 156 }, 2: { tris: 586062, shadow: 156 } },
+  lampwick: { 0: { tris: 293588, shadow: 78 }, 1: { tris: 259990, shadow: 106 }, 2: { tris: 293588, shadow: 106 } },
+  coastal: { 0: { tris: 977084, shadow: 84 }, 1: { tris: 833912, shadow: 329 }, 2: { tris: 989084, shadow: 329 } },
 };
 
 describe('themed pit box stays inside the draw budget', () => {
