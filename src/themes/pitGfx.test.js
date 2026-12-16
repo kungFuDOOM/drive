@@ -35,10 +35,12 @@ function cost(scene) {
 // Citadel re-baselined for the single-S Squeeze: scenery is placed around the road, so the moved walls changed it.
 // Pit row widened outward: the divider, lane, boxes and garages moved, so scenery that used to sit in that
 // footprint is no longer placed. Draws on Low are unchanged; Medium/High drop the meshes that no longer fit.
+// circuitDay / forest / alpine dressing is merged into those meshes (no new draws): Citadel +1964,
+// Highpine +2032, Dripwood +1832. The other themes are the widened-lane baseline.
 const BEFORE = {
-  citadel: { 0: { tris: 1367784, shadow: 80 }, 1: { tris: 1068553, shadow: 438 }, 2: { tris: 1383384, shadow: 438 } },
-  highpine: { 0: { tris: 1103446, shadow: 74 }, 1: { tris: 866890, shadow: 460 }, 2: { tris: 1107646, shadow: 460 } },
-  dripwood: { 0: { tris: 1289592, shadow: 73 }, 1: { tris: 1010429, shadow: 413 }, 2: { tris: 1305192, shadow: 413 } },
+  citadel: { 0: { tris: 1369748, shadow: 80 }, 1: { tris: 1070517, shadow: 438 }, 2: { tris: 1385348, shadow: 438 } },
+  highpine: { 0: { tris: 1105478, shadow: 74 }, 1: { tris: 868922, shadow: 460 }, 2: { tris: 1109678, shadow: 460 } },
+  dripwood: { 0: { tris: 1291424, shadow: 73 }, 1: { tris: 1012261, shadow: 413 }, 2: { tris: 1307024, shadow: 413 } },
   desert: { 0: { tris: 564926, shadow: 91 }, 1: { tris: 500270, shadow: 155 }, 2: { tris: 570326, shadow: 155 } },
   lampwick: { 0: { tris: 293636, shadow: 78 }, 1: { tris: 260038, shadow: 106 }, 2: { tris: 293636, shadow: 106 } },
   coastal: { 0: { tris: 969818, shadow: 84 }, 1: { tris: 828602, shadow: 326 }, 2: { tris: 981818, shadow: 326 } },
