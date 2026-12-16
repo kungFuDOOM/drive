@@ -22,7 +22,7 @@ export const DESERT_NIGHT_STYLE = {
   landmark: 'ferris',
   fx: { sat: 1, tint: [0.97, 0.98, 1.04] },
   cloudTint: 0.3,
-  mood: { exposure: 1.15, bloom: 0.95, env: 0.3, envKind: 'night', asphalt: 0.75, asphaltEnv: 0.35, ao: 0.65, contrast: 1.16, sat: 1.14, vignette: 0.24 },
+  mood: { exposure: 1.15, bloom: 0.95, env: 0.3, envKind: 'night', asphalt: 0.75, asphaltEnv: 0.35, ao: 0.65, contrast: 1.16, sat: 1.14, vignette: 0.24, shadTint: [0.94, 0.96, 1.06], highTint: [1.05, 1.00, 0.93] },
 };
 
 export function createDesertNight() { return createCircuitDay(DESERT_NIGHT_STYLE); }

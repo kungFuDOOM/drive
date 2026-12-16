@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Track } from './track.js';
 import { trackDef, findTrack, TRACKS, DEFAULT_TRACK } from './tracks/index.js';
 import { Race } from './race.js';
-import { makeCar, bodyGeometry, setWheelLod, setBodyLod, animateCar, disposeCar, writeWheels, setCarEnv } from './cars.js';
+import { makeCar, bodyGeometry, setWheelLod, setBodyLod, setWheelShadow, animateCar, disposeCar, writeWheels, setCarEnv, setCarWet, setCarHigh } from './cars.js';
 import { CarFx } from './carFx.js';
 import { createLineGuide } from './lineGuideMesh.js';
 import { buildBrakeBoards } from './brakeBoards.js';
@@ -78,10 +78,10 @@ if (isTouch) document.body.classList.add('touch');
 const renderer = (() => { try { return new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch { return null; } })();
 if (renderer) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; // applied by the composer's OutputPass
+  renderer.toneMapping = THREE.AgXToneMapping; // applied by the composer's OutputPass (hue-preserving highlight roll-off)
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoftShadowMap was removed from three; PCFShadowMap + shadow.radius gives the soft penumbra
+  renderer.shadowMap.type = THREE.PCFShadowMap; // PCFShadowMap + Vogel disk shadow.radius gives soft penumbras
   renderer.shadowMap.autoUpdate = false; // re-rendered every frame (car shadows must track the interpolated cars on 120 Hz screens)
 } else {
   document.body.classList.add('nogl');
@@ -171,9 +171,10 @@ let previewRenderer = null, previewScene = null, previewCam = null, previewCar =
 const carFx = new CarFx(); carFx.addTo(scene); // pooled smoke / dust / skids / sparks / wet spray
 let lineGuide = null, boards = null, guideShown = false;
 const cam = { x: 0, y: 10, z: 0, yaw: 0, ly: 0 };
-let fovKick = 0, kerbWas = false, popTimer = 0, bannerTimer = 0, lastLights = -1, fxSpeed = 0, fxBoost = 0;
+let fovKick = 0, kerbWas = false, popTimer = 0, bannerTimer = 0, lastLights = -1, fxSpeed = 0, fxBoost = 0, fxTurnVel = 0;
+let hitJolt = 0, hitSide = 1, kerbRumble = 0;
 const _fxOpts = { wetness: 0, rain: 0, night: false };
-const _sunProj = new THREE.Vector3(), _camFwd = new THREE.Vector3();
+const _sunProj = new THREE.Vector3(), _camFwd = new THREE.Vector3(), _fxSkyCol = new THREE.Color();
 let wxRain = -1, wxWet = -1, litN = -1, litGo = null, mmTimer = 0, shake = 0, lastSect = -1, sectTimer = 0, msgTimer = 0, splitTimer = 0, hudTimer = 0, resultsTimer = null;
 const secBox = [...document.querySelectorAll('#secs span')];
 
@@ -314,7 +315,7 @@ function startRace(o = {}) {
   $('pos').classList.toggle('tt', race.solo);
   resetSectors();
   if (new URLSearchParams(location.search).get('rain') === '1') race.setRain(true);
-  theme.setWeather({ rain: race.rain, wetness: race.wetness }); setCarEnv(scene.environment); theme.setStartLights(0, false);
+  theme.setWeather({ rain: race.rain, wetness: race.wetness }); setCarEnv(scene.environment); setCarWet(race.wetness); theme.setStartLights(0, false);
   director = new BroadcastDirector({ solo: race.solo });
   voiceTime = 0; captionUntil = 0; captionChannel = null;
   hideVoiceCaption();
@@ -398,7 +399,7 @@ function showMenu(view) {
   if ($('menu-btn')) $('menu-btn').textContent = 'MENU';
   dailyUi.render();
   if (opts.track !== track.id) setTrack(opts.track);
-  theme.setWeather({ rain: 0, wetness: 0 }); setCarEnv(scene.environment); // menus start dry unless a race is set to rain
+  theme.setWeather({ rain: 0, wetness: 0 }); setCarEnv(scene.environment); setCarWet(0); // menus start dry unless a race is set to rain
   refreshMenu();
   focusPrimary();
   syncMusic();
@@ -444,7 +445,8 @@ function showDailyBackdrop() {
   const day = dailyUi.today(), { trackId } = dailyMap(day);
   if (!findTrack(trackId)) { loadDayTrack(day, day).then((ok) => { if (ok && (state === 'daily' || state === 'leaderboard') && findTrack(trackId)) showDailyBackdrop(); }); return; }
   setTrack(trackId, false);
-  theme.setWeather({ rain: dailyMap(day).twist === 'rain' ? 1 : 0, wetness: dailyMap(day).twist === 'rain' ? 1 : 0 }); setCarEnv(scene.environment);
+  const dRain = dailyMap(day).twist === 'rain' ? 1 : 0;
+  theme.setWeather({ rain: dRain, wetness: dRain }); setCarEnv(scene.environment); setCarWet(dRain);
 }
 function dailyGoalText() {
   const counts = lapCounts(dailyRun.dayId, dailyRun.lapStartedAt ?? Date.now());
@@ -529,7 +531,8 @@ dailyUi.render();
 function loadReplayMap(map) {
   setTrack(map.trackId, false);
   lineGuide?.setEnabled(false);
-  theme.setWeather({ rain: map.twist === 'rain' ? 1 : 0, wetness: map.twist === 'rain' ? 1 : 0 }); setCarEnv(scene.environment);
+  const rRain = map.twist === 'rain' ? 1 : 0;
+  theme.setWeather({ rain: rRain, wetness: rRain }); setCarEnv(scene.environment); setCarWet(rRain);
   theme.setStartLights(0, false);
   return track;
 }
@@ -1313,7 +1316,7 @@ function ensurePreview() {
   const c = $('liveryCanvas');
   previewRenderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: false });
   previewRenderer.setPixelRatio(pixelRatioFor(window.devicePixelRatio || 1, gfxSettings.dprCap));
-  previewRenderer.toneMapping = THREE.ACESFilmicToneMapping; previewRenderer.toneMappingExposure = 0.95;
+  previewRenderer.toneMapping = THREE.AgXToneMapping; previewRenderer.toneMappingExposure = 0.98;
   previewRenderer.outputColorSpace = THREE.SRGBColorSpace;
   previewRenderer.shadowMap.enabled = true; previewRenderer.shadowMap.type = THREE.PCFShadowMap;
   // studio turntable: outdoor sky reflections in the paint, key + rim light, soft floor shadow, dark gradient backdrop
@@ -1338,6 +1341,7 @@ function setPreviewTeam(team) {
   previewCar = makeCar('gp', team, false, false, 0);
   previewCar.body.geometry = bodyGeometry('gp', team, 0, 0); // the editor close-up always shows the full-detail body
   previewCar.body.castShadow = true;
+  previewCar.syncShadow?.(true);
   previewCar.pivot.position.z = -0.3; // nose to tail centred on the turntable axis
   previewScene.add(previewCar.group);
 }
@@ -1360,7 +1364,7 @@ function renderPreview() {
   previewCam.position.set(swing * fit, helmet ? 2.1 : (previewHigh ?? 2.6) * (fit / 8), Math.sqrt(1 - swing * swing) * fit);
   previewCam.lookAt(0, helmet ? 0.9 : 0.45, helmet ? -0.2 : 0);
   // shared car materials carry the main renderer's track env map; the preview context uses its own scene.environment
-  setCarEnv(null); previewRenderer.render(previewScene, previewCam); setCarEnv(scene.environment);
+  setCarEnv(null); setCarWet(0); previewRenderer.render(previewScene, previewCam); setCarEnv(scene.environment); setCarWet(race?.wetness || 0);
 }
 // one tap = one toggle: bound on pointerup via input.onTap (the synthetic click is swallowed)
 input.onTap($('bCam'), toggleCamera);
@@ -1577,8 +1581,10 @@ function raceFeel(dt) {
   // FOV punch on boost / in a tow
   const kt = racing ? (p.boosting ? 1 : 0) + Math.min(1, (p.slip || 0) / 0.3) * 0.5 : 0;
   fovKick += (Math.min(1, kt) - fovKick) * (1 - Math.exp(-dt * (kt > fovKick ? 6 : 2.5)));
-  // kerb rumble shake (small)
+  // kerb rumble shake (distinct crisp multi-harmonic vibration when riding sawtooth kerbs)
   const onKerb = racing && p.surface === 'kerb' && p.v > 15;
+  const kerbTarget = onKerb ? Math.min(1, p.v / 58) : 0;
+  kerbRumble += (kerbTarget - kerbRumble) * (1 - Math.exp(-dt * (kerbTarget > kerbRumble ? 18 : 10)));
   if (onKerb) shake = Math.max(shake, 0.1 * Math.min(1, p.v / 60));
   if (onKerb && !kerbWas) audio.beep?.(90, 0.04, 'square', 0.05);
   kerbWas = onKerb;
@@ -1587,6 +1593,7 @@ function raceFeel(dt) {
   if (racing && p.scrape > 0 && p.v > 8) shake = Math.max(shake, 0.14 * Math.min(1, p.v / 55));
   // Short speed/kerb/lock-up rumble, deterministic in physics space (not per rendered frame).
   if (racing && p.v > 65) shake = Math.max(shake, 0.015 * clamp((p.v - 65) / 25, 0, 1));
+  if (hitJolt > 0) hitJolt = Math.max(0, hitJolt - dt * 4.8);
   if (racing && opts.vibration && typeof navigator.vibrate === 'function') {
     const pattern = hapticPulse(onKerb, p.lockup, p.v), now = performance.now();
     if (pattern && now - hapticAt > 150) { navigator.vibrate(pattern); hapticAt = now; }
@@ -1597,6 +1604,8 @@ function raceFeel(dt) {
   fxSpeed += (Math.min(1, sp) * camFx - fxSpeed) * (1 - Math.exp(-dt * 4.5));
   const bt = racing ? (p.boosting ? 1 : Math.min(1, (p.slip || 0) / 0.3) * 0.45) * camFx : 0;
   fxBoost += (bt - fxBoost) * (1 - Math.exp(-dt * (bt > fxBoost ? 7 : 3)));
+  const tvTarget = racing ? clamp((p.yawRate || 0) * 0.52, -1, 1) * camFx : 0;
+  fxTurnVel += (tvTarget - fxTurnVel) * (1 - Math.exp(-dt * 7));
   const lat = clamp(p.latFrac || 0, 0, 1.25);
   audioAcc += dt;
   if (audioAcc >= 1 / 62) { const d = _drive; d.dt = audioAcc; audioAcc = 0; d.v = Math.abs(p.v); d.vTop = vT; d.throttle = p.input.throttle; d.brake = p.input.brake; d.lat = lat; d.lock = p.lockup; d.slip = p.wheelSlip; d.slipAngle = p.slipAngle; d.kerb = onKerb; d.on = racing || race.phase === 'countdown'; d.boosting = p.boosting; audio.drive(d); } // engine pitch needs ~60 Hz at most; 90/120 Hz frames skip alternate calls
@@ -1619,7 +1628,13 @@ function handleEvents() {
     else if (e.type === 'rain') setMsg('RAIN STARTING - WET TIRES?', 5);
     else if (e.type === 'hit') {
       if (e.car) carFx.emitImpact(e.car, e.car._r || e.car, e.power, e.kind || 'wall');
-      if (e.car?.isPlayer) { shake = Math.max(shake, Math.min(1, 0.35 + e.power * 0.65)); audio.thump(); }
+      if (e.car?.isPlayer) {
+        const imp = Math.min(1, 0.35 + e.power * 0.65);
+        shake = Math.max(shake, imp);
+        hitJolt = Math.max(hitJolt, imp);
+        hitSide = (e.car.d ?? 1) >= 0 ? -1 : 1;
+        audio.thump();
+      }
     }
     else if (e.type === 'startline') { if (dailyRun) dailyRun.lapStartedAt = Date.now(); resetSectors(); setMsg(race.solo ? 'FLYING LAP' : 'LAP 1', 1.5); }
     else if (e.type === 'sector') {
@@ -1733,12 +1748,14 @@ function updateCamera(dt) {
   const chaseFov = fovFor(57.5 + Math.pow(sp, 1.35) * 7.8 + (cam.accelFeel || 0) * 1.4, 62, 92);
   const cr = chaseStep(cam, p, track, dt, { fovDeg: chaseFov, aspect: camera.aspect, motionLag: cam.motionLag });
   pC.fromArray(cr.pos); lC.fromArray(cr.look);
-  // Subtle forward compression under heavy braking (moves closer to the car -> strictly safer against walls)
-  const brakePull = Math.max(0, -(cam.accelFeel || 0)) * 0.24 * nc;
-  if (brakePull > 0.002) {
+  // Subtle longitudinal G-force camera lag (moves closer under braking; gently stretches back under boost/hard throttle when corridor is clear)
+  const brakePull = Math.max(0, -(cam.accelFeel || 0)) * 0.28 * nc;
+  const boostLag = (cam.pull > 0.94 ? Math.max(0, (cam.accelFeel || 0) * 0.16 + fovKick * 0.22) : 0) * nc;
+  const longShift = brakePull - boostLag;
+  if (Math.abs(longShift) > 0.002) {
     _dir.subVectors(lC, pC);
     const dl = _dir.length();
-    if (dl > 2) pC.addScaledVector(_dir, brakePull / dl);
+    if (dl > 2.5) pC.addScaledVector(_dir, longShift / dl);
   }
   // -- overhead: rig math lives in overheadCam.js (behind + above, 40deg pitch, fixed FOV); smooth the car/heading it follows
   const portrait = camera.aspect < 1;
@@ -1758,16 +1775,35 @@ function updateCamera(dt) {
   const arc = (1 - Math.max(nc, no, nf)) * dist * 0.35; // crane up mid-transition
   posV.y += arc;
   camera.position.copy(posV);
-  if (shake > 0) {
+  let camRollPunch = 0;
+  if (shake > 0 || kerbRumble > 0.01 || hitJolt > 0.01) {
     // Continuous displacement, never random frame-to-frame camera jitter. Distance locks the shake to road speed.
-    const amp = shake * shake * (nc + (1 - nc) * 0.25), travel = race.time * Math.max(12, Math.abs(p.v));
-    camera.position.y += Math.sin(travel * 1.7) * amp * 0.22;
-    camera.position.x += Math.sin(travel * 0.63 + 0.4) * amp * 0.08;
-    shake = Math.max(0, shake - dt * 5.5);
+    const camScale = nc + (1 - nc) * 0.25;
+    const travel = race.time * Math.max(12, Math.abs(p.v));
+    if (shake > 0) {
+      const amp = shake * shake * camScale;
+      camera.position.y += Math.sin(travel * 1.7) * amp * 0.22;
+      camera.position.x += Math.sin(travel * 0.63 + 0.4) * amp * 0.08;
+      shake = Math.max(0, shake - dt * 5.5);
+    }
+    if (kerbRumble > 0.01) {
+      // Crisp high-frequency sawtooth kerb buzz (vertical + tiny chassis roll tremor)
+      const kAmp = kerbRumble * camScale;
+      camera.position.y += (Math.sin(travel * 4.4) * 0.026 + Math.sin(travel * 8.9 + 0.7) * 0.011) * kAmp;
+      camRollPunch += Math.sin(travel * 4.4 + 0.5) * 0.0055 * kAmp;
+    }
+    if (hitJolt > 0.01) {
+      // Damped directional impact kick + roll jolt on wall/car collisions
+      const j = hitJolt * hitJolt * camScale;
+      const osc = Math.cos((1 - hitJolt) * 14.0);
+      camera.position.x += hitSide * osc * j * 0.14;
+      camera.position.y += Math.abs(osc) * j * 0.06;
+      camRollPunch += hitSide * osc * j * 0.024;
+    }
   }
   camera.lookAt(lookV);
-  // The sprung rig supplies the motion lag; this small signed roll follows real yaw, never random steering noise.
-  camera.rotateZ(clamp((p.signedLatAcc || 0) * 0.00032 + (p.slipAngle || 0) * 0.16, -0.022, 0.022) * nc);
+  // The sprung rig supplies the motion lag; this small signed roll follows real yaw + kerb/impact punch, never random steering noise.
+  camera.rotateZ(clamp((p.signedLatAcc || 0) * 0.00034 + (p.slipAngle || 0) * 0.17 + camRollPunch, -0.032, 0.032) * nc);
   camera.fov = (chaseFov + fovKick * 5.8) * nc + (ovFov + fovKick * 2.5) * no + fFov * nf; camera.near = Math.max(0.5, dist * 0.12 * (1 - nc)); camera.far = (1500 + dist * 3) * drawScale; camera.updateProjectionMatrix();
   // shadow / fog focus follows what we are looking at
   // chase: a tight preset-sized sun frustum (sharp car shadows) pushed ~35 % of its size ahead of the look point, so it covers
@@ -1812,7 +1848,7 @@ function syncMeshes(dt, wheelDt = dt) {
     // visual-only animation (roll / pitch / bob / vibration / steering / true-radius wheel spin / lamps), all low-passed against render time
     const st = m.st;
     st.v = c.v; st.steer = r.steer; st.longAcc = c.longAcc; st.latAcc = c.latAcc || 0; st.surface = c.surface; st.lockup = c.lockup; st.flat = c.flat;
-    st.brake = c.brk; st.rain = race.rain; st.roll = r.roll; st.pitch = r.pitch; st.s = r.s; st.lift = c.isPlayer ? theme.fx.lift : 0;
+    st.brake = c.brk; st.boosting = !!c.boosting; st.rain = race.rain; st.roll = r.roll; st.pitch = r.pitch; st.s = r.s; st.lift = c.isPlayer ? theme.fx.lift : 0;
     if (m.tire !== c.tire) m.setTire(c.tire);
     animateCar(m, st, wheelDt);
     _fxOpts.wetness = race.wetness;
@@ -1883,7 +1919,11 @@ function setQuality(level) {
   shadowCad.interval = 1 / hz;
   theme.setShadowLite?.(perf.level === 0 || gfxSettings.shadows === 'low');
   const lod = tier.wheelLod;
-  setWheelLod(lod); for (const m of meshes) m.syncWheelLod?.(); ghostMesh?.syncWheelLod?.();
+  const hiCars = perf.level >= 2;
+  const wShad = hiCars && sh.on;
+  setCarHigh(hiCars);
+  setWheelShadow(wShad);
+  setWheelLod(lod); for (const m of meshes) { m.syncWheelLod?.(); m.syncShadow?.(wShad); } ghostMesh?.syncWheelLod?.();
   setBodyLod(tier.bodyLod); for (const m of meshes) m.syncBodyLod?.(); ghostMesh?.syncBodyLod?.();
   carFx.setQuality(perf.level, rainFxScale);
   if (sh.on) shadowCad.force();
@@ -2002,7 +2042,8 @@ function frame(now) {
       }
       alpha = acc / STEP;
     }
-    if (race.rain !== wxRain || race.wetness !== wxWet) { wxRain = race.rain; wxWet = race.wetness; theme.setWeather({ rain: wxRain, wetness: wxWet }); setCarEnv(scene.environment); } // the env probe follows the weather
+    if (race.rain !== wxRain || race.wetness !== wxWet) { wxRain = race.rain; wxWet = race.wetness; theme.setWeather({ rain: wxRain, wetness: wxWet }); setCarEnv(scene.environment); setCarWet(wxWet, theme.fx.time); } // the env probe & car rain sheen follow the weather
+    else if (wxWet > 0.02) setCarWet(wxWet, theme.fx.time);
     const goLit = race.goFlash > 0;
     if (race.lights !== litN || goLit !== litGo) { litN = race.lights; litGo = goLit; theme.setStartLights(litN, litGo); }
     const p = race.player;
@@ -2018,7 +2059,7 @@ function frame(now) {
   if (state === 'paused') {
     audio.engine(0, 1, 0, false);
   }
-  if (state !== 'racing') { fxSpeed *= 0.8; fxBoost *= 0.8; }
+  if (state !== 'racing') { fxSpeed *= 0.8; fxBoost *= 0.8; fxTurnVel *= 0.8; kerbRumble *= 0.8; hitJolt *= 0.8; }
   if (state === 'menu' || state === 'daily' || state === 'leaderboard' || state === 'career' || state === 'standings' || state === 'profile') {
     // idle orbit over whichever circuit this screen is showing
     const t = now / 1000 * 0.08, c = track.at(((t * 300) % track.length));
@@ -2040,11 +2081,25 @@ function frame(now) {
   theme.update(dt, camera, viewInfo);
   {
     const fxo = theme.fx, F = post.fx;
-    F.speed = fxSpeed; F.boost = fxBoost;
-    F.blurQuality = perf.level; // 0 = Low (0 extra blur/CA/glare/droplet taps), 1 = Med (3-tap), 2 = High (5-tap)
+    F.speed = fxSpeed; F.boost = fxBoost; F.turnVel = fxTurnVel;
+    F.blurQuality = perf.level; // 0 = Low (0 extra blur/CA/glare/droplet taps), 1 = Med (3-tap), 2 = High (7-tap directional/radial + lens refraction)
     F.rain = fxo.rain * rainFxScale; F.time = fxo.time; F.sat = fxo.sat; F.tint = fxo.tint;
+    // Sync GPU particle shaders (sunlit smoke/spray + High-only GPU 3D rain sheet)
+    const siAll = theme.getSunInfo?.();
+    _fxSkyCol.setHex(theme.style?.hemi?.sky ?? 0xb6d4ff);
+    carFx.setRenderState({
+      height: VH * DPR,
+      camPos: camera.position,
+      rain: fxo.rain,
+      night: !!theme.style?.night,
+      sunCol: siAll?.color || null,
+      skyCol: _fxSkyCol,
+      fogCol: scene.fog?.color || null,
+      fogNear: scene.fog?.near ?? 260,
+      fogFar: scene.fog?.far ?? 1200,
+    });
     // Project daytime sun into screen UV for tasteful anamorphic sun glare on Med/High (0 cost on Low / night / heavy rain)
-    const si = perf.level > 0 ? theme.getSunInfo?.() : null;
+    const si = perf.level > 0 ? siAll : null;
     if (si && !si.night && si.sunGlow > 0.05 && fxo.rain < 0.85) {
       camera.getWorldDirection(_camFwd);
       const facing = _camFwd.dot(si.dir);

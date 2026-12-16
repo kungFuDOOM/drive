@@ -146,7 +146,7 @@ export const SPACEPORT_STYLE = {
   pit: { wall: 0xe6e3da, plinth: 0x7a7f8c, upper: 0xf2efe8, roof: 0x3a4060, fascia: 0x242a48, accent: 0xe8622c, door: 0x2a3048, trim: 0x8a909c, awning: 0xe8622c, canopy: 0xd8d6d0, crenel: false, snow: false, neon: false, glow: 0 },
   scenery: spaceportScenery,
   fx: { sat: 1.02, tint: [1.02, 0.99, 0.99] },
-  mood: { exposure: 1.02, bloom: 0.45, env: 0.26, contrast: 1.34, sat: 1.16 },
+  mood: { exposure: 1.02, bloom: 0.45, env: 0.26, contrast: 1.34, sat: 1.16, shadTint: [0.95, 0.965, 1.055], highTint: [1.05, 0.99, 0.94] },
 };
 
 export function createSpaceport() { return createCircuitDay(SPACEPORT_STYLE); }

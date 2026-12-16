@@ -172,7 +172,7 @@ export const ORCHARD_STYLE = {
   pit: { wall: 0xa83a28, plinth: 0x7a7064, upper: 0xf2e8d4, roof: 0x4a3830, fascia: 0x3a2a22, accent: 0xe89a1c, door: 0x5a2218, trim: 0xf2e8d4, awning: 0xc86018, canopy: 0xd8c8a4, crenel: false, snow: false, neon: false, glow: 0 },
   scenery: orchardScenery,
   fx: { sat: 1.04, tint: [1.02, 1.0, 0.96] },
-  mood: { exposure: 0.94, bloom: 0.4, env: 0.22, contrast: 1.42, sat: 1.24 },
+  mood: { exposure: 0.94, bloom: 0.4, env: 0.22, contrast: 1.42, sat: 1.24, shadTint: [0.955, 0.98, 1.03], highTint: [1.045, 1.00, 0.935] },
 };
 
 export function createOrchard() { return createCircuitDay(ORCHARD_STYLE); }
