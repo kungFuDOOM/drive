@@ -9,6 +9,20 @@ export const SPACING = 2.5;
 export const BANK_CREST = 1.2, BANK_SKIRT = 3.3; // m behind the outer barrier: flat-sloped crest, then the embankment
 export const BANK_GRIP = 0.7, BANK_HIGH_LINE = 0.4; // grip gain per unit of tan(bank): anywhere on it / extra at the top edge
 
+/**
+ * Pit row, metres past the track edge (left / pit side positive).
+ * The divider sits outside the start gantry, and the lane, boxes and garages are shifted out with it.
+ * Was: wall 1.15, lane 4.5, box 11.5, asphalt 16, garage 19.
+ */
+export const PIT_ROW = Object.freeze({
+  wall: 4.2,
+  wallThick: 0.42,
+  lane: 9.2,
+  box: 16.5,
+  asphalt: 22,
+  garage: 26,
+});
+
 const _ix = [0, 0, 0.5]; // reused _idx() result (double array, so writes don't box)
 
 /** Track definition: { id, name, theme, seed?, points:[x,y,z,halfW,runoff][], sections:[{name,a,b,kind?}], pit:{entry,laneStart,laneEnd,exit,speed,boxStart?,boxStep?} }. Defaults to the Citadel Circuit. */
@@ -88,7 +102,7 @@ export class Track {
       const t = smoothstep(PIT.entry, PIT.laneStart, u) * (1 - smoothstep(PIT.laneEnd, PIT.exit, u));
       this.pitTaper[i] = t;
       this.rightWall[i] = this.half[i] + this.runR[i];
-      this.leftWall[i] = lerp(this.half[i] + this.runL[i], this.half[i] + 19, t);
+      this.leftWall[i] = lerp(this.half[i] + this.runL[i], this.half[i] + PIT_ROW.garage, t);
     }
     // Divider between the racing line and the pit lane. 0 = no wall. Otherwise the track-side face
     // (metres, left positive). The nose angles out of the split; the wall ends before the rejoin.
@@ -100,15 +114,15 @@ export class Track {
     for (let i = 0; i < N; i++) {
       const u = wrapDelta(i * this.ds, this.length);
       if (u < nose0 || u > tail1) continue;
-      let lat = 1.15, h = 0.9;
+      let lat = PIT_ROW.wall, h = 0.9;
       if (u < nose1) {
         const s = ease((u - nose0) / (nose1 - nose0));
-        lat = lerp(2.05, 1.15, s); // short angled nose at the split, clear of the pit path
+        lat = lerp(PIT_ROW.wall + 0.9, PIT_ROW.wall, s); // short angled nose at the split, clear of the pit path
         h = lerp(0.16, 0.9, s);
       } else if (u > tail0) {
         const s = ease((u - tail0) / (tail1 - tail0));
         h = lerp(0.9, 0.05, s);
-        lat = lerp(1.15, 1.8, s);
+        lat = lerp(PIT_ROW.wall, PIT_ROW.wall + 0.65, s);
       }
       if (h < 0.08) continue;
       this.pitWall[i] = this.half[i] + lat;
@@ -270,7 +284,7 @@ export class Track {
   surfaceAt(i, d) {
     const a = Math.abs(d), hw = this.half[i];
     const t = this.pitTaper[i];
-    if (d > 0 && t > 0.02 && a <= hw + 16 * t) return a <= hw ? 'asphalt' : 'pit';
+    if (d > 0 && t > 0.02 && a <= hw + PIT_ROW.asphalt * t) return a <= hw ? 'asphalt' : 'pit';
     if (a <= hw) return 'asphalt';
     if (this.squeeze[i] && a <= hw + this.runAt(i, d) + 0.05) return 'asphalt'; // walled squeeze: the wall sits at the edge, nothing to run onto
     if (this.kerb[i] && a <= hw + 1.4) return 'kerb';
@@ -293,12 +307,12 @@ export class Track {
     return best;
   }
   /** Pit-lane geometry in lateral offset terms. */
-  laneD(i) { return this.half[i] + 4.5; }
-  boxD(i) { return this.half[i] + 11.5; }
+  laneD(i) { return this.half[i] + PIT_ROW.lane; }
+  boxD(i) { return this.half[i] + PIT_ROW.box; }
   boxU(team) { return this.pit.boxStart + team * this.pit.boxStep; }
 }
 
-const PIT_WALL_THICK = 0.42;
+const PIT_WALL_THICK = PIT_ROW.wallThick;
 const PIT_WALL_BODY = 0.9;
 
 /**

@@ -4,6 +4,7 @@
 // Box axes after a yaw of the track heading: local X is across the road (left positive), local Z runs
 // down the road. kit.solids().box(x, y, z, across, height, along, color, yaw) matches that.
 import * as THREE from 'three';
+import { PIT_ROW } from '../track.js';
 import { kit } from './sceneryKit.js';
 
 /** First contiguous run of samples whose section is `name`. A section that wraps the start line is not one run. */
@@ -33,7 +34,8 @@ function atS(T, s) {
 export function spanOver(solids, T, s, opt = {}) {
   const { i, th } = atS(T, s);
   const out = opt.out ?? 0.8;
-  const dl = (T.pitTaper[i] > 0.02 ? T.half[i] + 17.5 : T.leftWall[i]) + out;
+  // In the pit the post stands past the asphalt, short of the garage, so it is not in the lane.
+  const dl = T.pitTaper[i] > 0.02 ? T.half[i] + PIT_ROW.asphalt + 1.6 : T.leftWall[i] + out;
   const dr = -(T.rightWall[i] + out);
   const A = T.at(s, dl), B = T.at(s, dr);
   const h = opt.lift ?? 8.4;
