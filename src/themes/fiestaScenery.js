@@ -2,6 +2,7 @@
 // bunting, drifting confetti, hot-air balloons and the volcano horizon. All procedural; no image assets.
 import * as THREE from 'three';
 import { clamp } from '../physics.js';
+import { PIT_ROW } from '../track.js';
 import { Builder, rng, C, mergeGeometries, bake } from './builder.js';
 
 const PAPER = [0xff9a1f, 0xe8368f, 0x16b3a8, 0xffd21f, 0x7a4cc4, 0xf6efe2];
@@ -87,9 +88,11 @@ export function fiestaScenery(ctx) {
     for (const s of spans) {
       const i = Math.floor((((s % T.length) + T.length) % T.length) / T.ds) % N;
       if (T.bank && Math.abs(T.bank[i]) > 0.06) continue;
-      // the pit side pole stands beyond the pit lane but in front of the pit building
-      const dl = T.leftWall[i] + (T.pitTaper[i] > 0.02 ? -0.4 : 0.9), dr = -(T.rightWall[i] + 0.9);
-      const A = T.at(s, dl), B = T.at(s, dr), top = T.yAt(s) + Math.max(A.y, B.y) - T.yAt(s) + 11;
+      // On the pit straight a pole in front of the garage stands in the canopy, and the sag clips the roof.
+      // The pit-side pole goes behind the building and the span is lifted clear of it.
+      const pitRow = T.pitTaper[i] > 0.5;
+      const dl = pitRow ? T.half[i] + PIT_ROW.garage + 20 : T.leftWall[i] + 0.9, dr = -(T.rightWall[i] + 0.9);
+      const A = T.at(s, dl), B = T.at(s, dr), top = T.yAt(s) + Math.max(A.y, B.y) - T.yAt(s) + 11 + (pitRow ? 8 : 0);
       for (const q of [A, B]) b.box(q.x, (q.y - 1 + top) / 2, q.z, 0.28, top - q.y + 1, 0.28, T.theta[i], 0x6a4a36);
       for (const [off, drop] of [[0, 1.7], [0.9, 2.4]]) {
         const n = Math.max(10, Math.round((dl - dr) / 1.15));

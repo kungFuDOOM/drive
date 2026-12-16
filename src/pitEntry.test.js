@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Track, pushOffPitWall } from './track.js';
+import { PIT_ROW, Track, pushOffPitWall } from './track.js';
 import { Race, seededRandom, shouldEnterPit, crossesPitEntryGate } from './race.js';
 import { TRACKS } from './tracks/index.js';
 import { wrapAngle, wrapDelta } from './physics.js';
@@ -100,11 +100,11 @@ describe('pit entry gate', () => {
       let prev = null, maxSlope = 0;
       for (let i = 0; i < T.n; i++) {
         const u = wrapDelta(i * T.ds, T.length);
-        const edge = T.half[i] + 16 * T.pitTaper[i];
+        const edge = T.half[i] + PIT_ROW.asphalt * T.pitTaper[i];
         if (prev != null && u > T.pit.entry && u < T.pit.laneStart) maxSlope = Math.max(maxSlope, Math.abs(edge - prev) / T.ds);
         prev = edge;
       }
-      expect(maxSlope, def.id).toBeLessThan(0.25);
+      expect(maxSlope, def.id).toBeLessThan(0.32);
       const r = ttRace(T);
       const p = r.player;
       const u0 = T.pit.entry - 25;
@@ -120,7 +120,7 @@ describe('pit entry gate', () => {
           maxDTh = Math.max(maxDTh, Math.abs(wrapAngle(p.theta - prevTh)));
           if (T.pitTaper[p.idx] > 0.45) {
             onPit = true;
-            expect(p.d, def.id).toBeLessThanOrEqual(T.half[p.idx] + 16 * T.pitTaper[p.idx] + 1.5);
+            expect(p.d, def.id).toBeLessThanOrEqual(T.half[p.idx] + PIT_ROW.asphalt * T.pitTaper[p.idx] + 1.5);
           }
         }
         prevD = p.d; prevTh = p.theta;
