@@ -4,7 +4,7 @@ import { hapticPulse } from './feel.js';
 import { carPose } from './pose.js';
 import * as THREE from 'three';
 import { Track } from './track.js';
-import { trackDef, findTrack, TRACKS, DEFAULT_TRACK } from './tracks/index.js';
+import { trackDef, findTrack, TRACKS, DEFAULT_TRACK, loadQuickplayTracks } from './tracks/index.js';
 import { Race } from './race.js';
 import { makeCar, bodyGeometry, setWheelLod, setBodyLod, setWheelShadow, animateCar, disposeCar, writeWheels, setCarEnv, setCarWet, setCarHigh } from './cars.js';
 import { CarFx } from './carFx.js';
@@ -145,6 +145,7 @@ opts.vibration = !!opts.vibration; // Off unless explicitly saved on
 if (opts.mode !== 'career') opts.mode = 'race'; // older saves may remember 'tt', which has no menu tab now
 Object.assign(opts, broadcastSettings(opts));
 voice.setSettings(opts);
+const savedTrack = opts.track; // a daily-only map in the save is restored once its chunk has loaded
 opts.track = trackDef(opts.track).id;
 let track = new Track(trackDef(opts.track));
 let theme = createTheme(track.themeId);
@@ -728,9 +729,10 @@ function paintChip(id, color, color2) {
   const a = hexStr(color);
   el.style.background = color2 == null ? a : `linear-gradient(135deg, ${a} 58%, ${hexStr(color2)} 58%)`;
 }
+let pickerTracks = TRACKS; // Quick Play list; grows to all 25 once the daily-only maps have loaded
 function buildTrackCards() {
   const root = $('optTrack');
-  root.innerHTML = TRACKS.map((t) => {
+  root.innerHTML = pickerTracks.map((t) => {
     const card = circuitCard(t);
     return `<button type="button" class="tcard nav" data-v="${t.id}" data-tag="${card.tag.id}"><canvas class="thumb" width="168" height="112" aria-hidden="true"></canvas><span class="tmeta"><b>${esc(t.name.toUpperCase())}</b><span class="tag">${esc(card.tag.label)}</span><span class="len">${esc(formatLength(card.length))}</span><span class="tbest" data-best></span></span></button>`;
   }).join('');
@@ -740,6 +742,13 @@ function buildTrackCards() {
   }
 }
 buildTrackCards();
+loadQuickplayTracks().then((all) => {
+  if (all.length <= pickerTracks.length) return;
+  pickerTracks = all;
+  buildTrackCards();
+  if (state === 'menu' && opts.track === DEFAULT_TRACK && savedTrack !== opts.track && findTrack(savedTrack)) setTrack(savedTrack);
+  refreshMenu();
+});
 function layoutCarousel() {
   const root = $('optTrack');
   if (!root) return;
@@ -799,8 +808,8 @@ function refreshMenu() {
 }
 function stepTrack(delta) {
   if (opts.mode === 'career') return;
-  const i = Math.max(0, TRACKS.findIndex((t) => t.id === opts.track));
-  opts.track = TRACKS[(i + delta + TRACKS.length) % TRACKS.length].id;
+  const i = Math.max(0, pickerTracks.findIndex((t) => t.id === opts.track));
+  opts.track = pickerTracks[(i + delta + pickerTracks.length) % pickerTracks.length].id;
   setTrack(opts.track);
   persistSettings();
   refreshMenu();

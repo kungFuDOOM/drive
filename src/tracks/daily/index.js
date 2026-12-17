@@ -1,5 +1,6 @@
 // Daily-only maps: circuits that exist ONLY in the Race of the Day. They are deliberately not part of
-// TRACKS / TRACK_IDS, so career, free drive, track select and every other mode never see them.
+// TRACKS / TRACK_IDS, so career and the other calendars never see them. Quick Play also lists them (QUICKPLAY_IDS in
+// tracks/index.js); those runs are saved locally under the map's own id and never reach the daily board.
 // Each one is a lazy chunk: its file is only fetched once its day has arrived.
 //
 // TO ADD A NEW DAILY MAP (one track file + one registry line + one schedule line):
