@@ -145,8 +145,60 @@
   min-height: 0;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-rows: minmax(0, 1fr) auto;
   gap: 6px;
   align-items: stretch;
+}
+#trackPrev { grid-area: 1 / 1; }
+#optTrack { grid-area: 1 / 2; }
+#trackNext { grid-area: 1 / 3; }
+.track-jump {
+  grid-area: 2 / 1 / 3 / -1;
+  display: block;
+  position: relative;
+  min-width: 0;
+  min-height: 44px;
+}
+.track-jump::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  right: 14px;
+  top: 50%;
+  width: 0;
+  height: 0;
+  margin-top: -3px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 7px solid var(--gold);
+  pointer-events: none;
+}
+#trackSelect {
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 36px 0 12px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: #121c2a;
+  color: var(--gold);
+  border: 2px solid var(--gold);
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000;
+  font: inherit;
+  font-size: 16px; /* under 16px, iOS zooms the page when the menu opens */
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color-scheme: dark;
+  touch-action: manipulation;
+}
+#trackSelect:focus-visible,
+#trackSelect.is-focus {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 .arrow {
   align-self: center;
@@ -475,7 +527,7 @@ body:not(.touch) .help-touch { display: none; }
   .thumb { width: 200px; height: 132px; }
   .tmeta b { font-size: 15px; }
   .settings { align-self: center; height: auto; }
-  .tracks { align-items: center; }
+  .tracks { align-items: center; align-content: center; grid-template-rows: auto auto; }
   .track-viewport { height: 240px; min-height: 0; }
   .len, .tbest, .tag { font-size: 11px; }
   .front .opt { font-size: 12px; }
@@ -1007,7 +1059,7 @@ body.touch.pit-box #voiceCaption {
   #menu .shell { gap: 6px; }
   #menu .brandbar { flex: 0 0 auto; min-height: 0; row-gap: 6px; }
   #menu .foot, #menu .voice-credit { flex: 0 0 auto; }
-  #menu .stage { --trk-h: 112px; flex: 1 1 0; gap: 6px; }
+  #menu .stage { --trk-h: calc(112px + 44px + 4px); flex: 1 1 0; gap: 6px; }
   #menu .stage:has(.broadcast-row) { grid-template-rows: var(--trk-h) minmax(0, 1fr); }
   #menu .stage:has(#rowTrack.hidden):has(.broadcast-row) { grid-template-rows: minmax(0, 1fr); }
   #menu .tracks { grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 4px; }
@@ -1033,13 +1085,13 @@ body.touch.pit-box #voiceCaption {
   #menu .foot { gap: 6px; }
 }
 @media (max-aspect-ratio: 1/1) and (min-height: 780px) {
-  #menu .stage { --trk-h: 124px; }
+  #menu .stage { --trk-h: calc(124px + 44px + 4px); }
   #menu .thumb { width: 96px; height: 66px; }
 }
 @media (max-aspect-ratio: 1/1) and (max-height: 700px) {
   #menu.front.screen { padding-top: calc(var(--sa-t) + 6px); }
   #menu .shell { gap: 4px; }
-  #menu .stage { --trk-h: 100px; }
+  #menu .stage { --trk-h: calc(100px + 44px + 4px); }
   #menu .logo-mark { font-size: 20px; }
   #menu .logo small { font-size: 9px; }
   #menu .banner { font-size: 10px; line-height: 1.25; }

@@ -12,6 +12,13 @@ export const TRACK_IDS = TRACKS.map((t) => t.id);
 export const DEFAULT_TRACK = CITADEL.id;
 /** Every id Quick Play offers: the main circuits, then the daily-only maps (fetched by loadQuickplayTracks). */
 export const QUICKPLAY_IDS = [...TRACK_IDS, ...Object.keys(DAILY_ONLY_TRACKS)];
+/** Split a Quick Play list into main circuits and daily-only maps, keeping list order. */
+export function quickplayGroups(tracks) {
+  const mainIds = new Set(TRACK_IDS);
+  const main = [], daily = [];
+  for (const t of tracks) (mainIds.has(t.id) ? main : daily).push(t);
+  return { main, daily };
+}
 /** A circuit or a loaded daily-only map, or null. */
 export function findTrack(id) { return TRACKS.find((t) => t.id === id) || dailyTracks.get(id); }
 /** Track definition by id (falls back to the default circuit for unknown ids). */

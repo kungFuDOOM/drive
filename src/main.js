@@ -4,7 +4,7 @@ import { hapticPulse } from './feel.js';
 import { carPose } from './pose.js';
 import * as THREE from 'three';
 import { Track } from './track.js';
-import { trackDef, findTrack, TRACKS, DEFAULT_TRACK, loadQuickplayTracks } from './tracks/index.js';
+import { trackDef, findTrack, TRACKS, DEFAULT_TRACK, loadQuickplayTracks, quickplayGroups } from './tracks/index.js';
 import { Race } from './race.js';
 import { makeCar, bodyGeometry, setWheelLod, setBodyLod, setWheelShadow, animateCar, disposeCar, writeWheels, setCarEnv, setCarWet, setCarHigh } from './cars.js';
 import { CarFx } from './carFx.js';
@@ -740,6 +740,30 @@ function buildTrackCards() {
     const card = circuitCard(trackDef(btn.dataset.v));
     drawThumb(btn.querySelector('canvas'), card.samples, card.tag);
   }
+  fillTrackSelect();
+}
+function fillTrackSelect() {
+  const sel = $('trackSelect');
+  if (!sel) return;
+  const { main, daily } = quickplayGroups(pickerTracks);
+  sel.replaceChildren();
+  for (const [label, list] of [['Main', main], ['Daily', daily]]) {
+    if (!list.length) continue;
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const t of list) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      opt.textContent = t.name.toUpperCase();
+      group.append(opt);
+    }
+    sel.append(group);
+  }
+  syncTrackSelect();
+}
+function syncTrackSelect() {
+  const sel = $('trackSelect');
+  if (sel && sel.value !== opts.track && [...sel.options].some((o) => o.value === opts.track)) sel.value = opts.track;
 }
 buildTrackCards();
 loadQuickplayTracks().then((all) => {
@@ -803,6 +827,7 @@ function refreshMenu() {
   $('menuMsg').textContent = !careerMode && locked ? lockMessage('speedway') : '';
   updateTrackBests();
   layoutCarousel();
+  syncTrackSelect();
   applyGuide();
   applyBroadcastControls();
 }
@@ -835,6 +860,14 @@ $('start-btn').addEventListener('click', () => { if (opts.mode === 'career') ope
 $('team-btn').addEventListener('click', () => showEditor('menu'));
 $('trackPrev').addEventListener('click', () => stepTrack(-1));
 $('trackNext').addEventListener('click', () => stepTrack(1));
+$('trackSelect').addEventListener('change', () => {
+  const id = $('trackSelect').value;
+  if (opts.mode === 'career' || id === opts.track || !pickerTracks.some((t) => t.id === id)) return;
+  opts.track = id;
+  setTrack(id);
+  persistSettings();
+  refreshMenu();
+});
 
 // ---------- front-end focus (keyboard + gamepad). Driving input is untouched. ----------
 const FRONT = new Set(['menu', 'daily', 'leaderboard', 'career', 'standings', 'recruit', 'profile']);
@@ -932,7 +965,9 @@ addEventListener('keydown', (e) => {
   const gfxOpen = gfxMenuOpen();
   if (!FRONT.has(state) && !gfxOpen) return;
   const el = document.activeElement;
+  // The track menu keeps arrow keys so they change its value. Escape still leaves the screen.
   if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+  if (el?.tagName === 'SELECT' && e.code !== 'Escape') return;
   const dir = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' }[e.code];
   if (dir) { e.preventDefault(); menuNavUsed = true; moveMenuFocus(dir); return; }
   if (e.code === 'Escape') {
