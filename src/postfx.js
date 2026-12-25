@@ -87,6 +87,13 @@ export const GradeShader = {
         float streak = exp(-abs(sd.y) * 28.0) * exp(-abs(sd.x) * 2.6) * 0.075;
         c += sunCol * (veil + streak) * sunVis;
       }
+      // High: gentle clamped sharpen on the clear centre of the frame (car, kerbs, road grain); the blurred edges are left alone
+      if (blurQuality > 1.5) {
+        vec2 px = 1.0 / res;
+        vec3 nb = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb
+          + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+        c += clamp((s.rgb - nb * 0.25) * 0.32, -0.045, 0.045) * (1.0 - smoothstep(0.35, 0.8, clearR) * min(1.0, blurAmt * 4.0));
+      }
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = max(mix(vec3(l), c, sat), 0.0) * tint;
       // Subtle filmic split-tone: crisp cool shadow depth, warm sunlit highlight sheen
@@ -188,6 +195,11 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
       const a = (k / 4) * Math.PI * 2 + 0.4;
       sign(k % 2 ? 0x9fd8ff : 0xff7ae6, Math.cos(a) * 10, 12.5, Math.sin(a) * 10, 10, 1.4, 2.4);
     }
+    // The LED ribbon on the street walls: a low broken ring just above the horizon, so it runs along flanks, rims and damp tarmac
+    for (let k = 0; k < 14; k++) {
+      const a = (k + 0.5) / 14 * Math.PI * 2;
+      sign((k >> 1) & 1 ? 0x27f0ff : 0xff2bd6, Math.cos(a) * 11, 0.9, Math.sin(a) * 11, 3.9, 0.32, 3.4);
+    }
     const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x2d1852, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
     const bot = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x160c24, side: THREE.DoubleSide })); bot.position.y = -8; bot.rotation.x = Math.PI / 2; src.add(bot);
     return pmrem.fromScene(src, 0.025).texture;
@@ -200,6 +212,15 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 2.4), new THREE.MeshBasicMaterial({ color: warm ? new THREE.Color(3.8, 3.3, 2.5) : new THREE.Color(2.4, 2.7, 3.6), side: THREE.DoubleSide }));
       m.position.set(Math.cos(a) * 14, 6.5 + (k % 2) * 2.5, Math.sin(a) * 14); m.lookAt(0, 0, 0); src.add(m);
     }
+    // Two long light bars overhead (gantry / pit canopy) and the lit sponsor boards along the walls: long highlights instead of dots
+    for (const [x, z, w] of [[0, 3.5, 15], [0, -4.5, 12]]) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.7), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.9, 2.95, 3.2), side: THREE.DoubleSide }));
+      m.position.set(x, 11, z); m.lookAt(0, 0, 0); src.add(m);
+    }
+    for (let k = 0; k < 10; k++) {
+      const a = (k + 0.3) / 10 * Math.PI * 2, m = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color([0xc23022, 0xdcb420, 0x1f52b4, 0xd8d8d4, 0xd4721c][k % 5]).multiplyScalar(1.3), side: THREE.DoubleSide }));
+      m.position.set(Math.cos(a) * 13, 0.7, Math.sin(a) * 13); m.lookAt(0, 0, 0); src.add(m);
+    }
     const hor = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 4.5, 24, 1, true), new THREE.MeshBasicMaterial({ color: 0x262044, side: THREE.BackSide }));
     hor.position.y = 1.2; src.add(hor);
     const top = new THREE.Mesh(new THREE.PlaneGeometry(44, 44), new THREE.MeshBasicMaterial({ color: 0x162044, side: THREE.DoubleSide })); top.position.y = 15; top.rotation.x = Math.PI / 2; src.add(top);
@@ -208,14 +229,14 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
   } else if (kind === 'sky') {
     // Outdoor probe built from the theme's own sky: zenith / horizon colours, cloud masses (cover and colour follow the weather),
     // Mie sun halo, crisp horizon sheen, and ground bounce. Without a spec it is a clear summer sky (car editor preview).
-    const P = { top: [0.16, 0.33, 0.78], bot: [0.5, 0.66, 0.86], gnd: [0.2, 0.22, 0.18], sunDir: [-0.5, 0.7, 0.45], sunCol: [1.9, 1.78, 1.54], cloudCol: [0.84, 0.84, 0.84], cover: 0.35, strips: 0.95, ...(spec || {}) };
+    const P = { top: [0.16, 0.33, 0.78], bot: [0.5, 0.66, 0.86], gnd: [0.2, 0.22, 0.18], sunDir: [-0.5, 0.7, 0.45], sunCol: [1.9, 1.78, 1.54], cloudCol: [0.84, 0.84, 0.84], hor: [0.07, 0.1, 0.07], cover: 0.35, strips: 0.95, ...(spec || {}) };
     const src = new THREE.Scene();
     const dome = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 14), new THREE.ShaderMaterial({
       side: THREE.BackSide,
       uniforms: { top: { value: new THREE.Vector3(...P.top) }, bot: { value: new THREE.Vector3(...P.bot) }, gnd: { value: new THREE.Vector3(...P.gnd) }, sunDir: { value: new THREE.Vector3(...P.sunDir).normalize() },
-        sunCol: { value: new THREE.Vector3(...P.sunCol) }, cloudCol: { value: new THREE.Vector3(...P.cloudCol) }, cover: { value: P.cover } },
+        sunCol: { value: new THREE.Vector3(...P.sunCol) }, cloudCol: { value: new THREE.Vector3(...P.cloudCol) }, hor: { value: new THREE.Vector3(...P.hor) }, cover: { value: P.cover } },
       vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: `varying vec3 vP; uniform vec3 top, bot, gnd, sunDir, sunCol, cloudCol; uniform float cover;
+      fragmentShader: `varying vec3 vP; uniform vec3 top, bot, gnd, hor, sunDir, sunCol, cloudCol; uniform float cover;
         void main(){
           vec3 d = normalize(vP); float y = d.y, yu = max(y, 0.0);
           vec3 c = mix(bot, top, pow(yu, 0.42));
@@ -226,6 +247,9 @@ export function buildEnv(pmrem, kind = 'room', spec = null) {
           float n = 0.5 + 0.28 * sin(q.x * 1.7 + 1.3) * sin(q.y * 1.3 + 0.7) + 0.22 * sin(q.x * 2.9 - q.y * 2.3 + 2.1);
           float lo = 0.92 - cover - 0.5 * smoothstep(0.82, 0.95, cover), den = smoothstep(lo, lo + 0.3, n) * smoothstep(0.0, 0.2, y);
           c = mix(c, cloudCol, den);
+          // Thin uneven skyline in the theme's own scenery colour: the dark line under a bright sky is what makes paint read as a mirror
+          float azm = atan(d.z, d.x + 1e-5), ridge = 0.032 + 0.016 * sin(azm * 5.0 + 1.0) + 0.01 * sin(azm * 13.0);
+          c = mix(c, hor, 0.8 * (1.0 - smoothstep(ridge, ridge + 0.02, yu)));
           if (y <= 0.0) c = mix(gnd * 0.42, gnd, smoothstep(-0.5, 0.0, y));
           float sd = max(dot(d, sunDir), 0.0);
           c += sunCol * (pow(sd, 16.0) * 0.28 + smoothstep(0.985, 0.997, sd) * 1.6) * (1.0 - den * 0.85);

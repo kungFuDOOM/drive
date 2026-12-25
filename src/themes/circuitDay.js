@@ -474,13 +474,14 @@ export function createCircuitDay(styleOverrides) {
         top: { value: new THREE.Color(S.sky.top) }, bot: { value: new THREE.Color(S.sky.bot) }, sunDir: { value: sun.userData.dir.clone() }, sunAmt: { value: S.sky.sunGlow },
         cAmt: { value: S.clouds ? 1 : 0 }, cCover: { value: S.cloudCover ?? 0.42 }, cCol: { value: new THREE.Color().setScalar(S.cloudTint ?? 0.92) },
         cOct: { value: quality === 0 ? 1 : quality >= 2 ? 4 : 3 }, cTime: { value: 0 }, cRain: { value: 0 }, cSeed: { value: ((tr.seed ?? 7) * 0.618) % 1 * 40 },
+        cNight: { value: S.night ? 1 : 0 }, cGlow: { value: new THREE.Color(S.sky.glow ?? S.sky.bot) },
       },
       vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       // Rayleigh-style gradient: deep zenith -> bright, slightly desaturated horizon band (= the fog colour, so terrain melts into it),
       // a little darker opposite the sun; warm Mie glow around the sun; HDR sun disc (the only thing here that blooms).
       // Clouds: 1..4 octave value noise on a plane projection, shaded darker on the side away from the sun, fading into the horizon haze.
       fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform float sunAmt;
-        uniform float cAmt; uniform float cCover; uniform vec3 cCol; uniform float cOct; uniform float cTime; uniform float cRain; uniform float cSeed;
+        uniform float cAmt; uniform float cCover; uniform vec3 cCol; uniform float cOct; uniform float cTime; uniform float cRain; uniform float cSeed; uniform float cNight; uniform vec3 cGlow;
         varying vec3 vD;
         float h12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -504,7 +505,17 @@ export function createCircuitDay(styleOverrides) {
           c = mix(bot, c, smoothstep(0.0, 0.12, yu));         // ... but the band itself stays the fog colour
           c = mix(c, bot * 0.82, smoothstep(0.0, -0.25, y));  // below the horizon (seen from the menus / hills)
           vec3 mie = vec3(1.0, 0.82, 0.58);
-          c += mie * (pow(s, 6.0) * 0.1 + pow(s, 40.0) * 0.16 + pow(s, 400.0) * 0.4) * sunAmt * (1.0 - cRain);
+          float clear = 1.0 - cRain, hz = smoothstep(0.0, 0.06, yu);   // hz: keeps the band itself on the fog colour
+          c += mie * (pow(s, 6.0) * 0.1 + pow(s, 40.0) * 0.16 + pow(s, 400.0) * 0.4 + pow(s, 1800.0) * 0.8) * sunAmt * clear;
+          c += mie * az * az * az * exp(-yu * 7.0) * hz * 0.14 * sunAmt * clear;   // warm haze low down on the sun's side: horizon depth
+          if (cNight > 0.5) {
+            c += cGlow * exp(-yu * 5.5) * hz * (0.7 + 0.3 * az) * (1.0 - 0.5 * cRain);   // city / dusk light above the skyline
+            // moon: cratered disc with a cool halo (the direction is the scene's key light, so shadows agree with it)
+            c += vec3(0.62, 0.72, 1.0) * (pow(s, 90.0) * 0.08 + pow(s, 900.0) * 0.3) * clear;
+            vec3 mr = normalize(cross(vec3(0.0, 1.0, 0.0), sunDir)), mu = cross(sunDir, mr);
+            float maria = vn(vec2(dot(d, mr), dot(d, mu)) * 95.0 + vec2(4.7, 1.9));
+            c = mix(c, vec3(1.45, 1.5, 1.65) * (0.6 + 0.5 * maria), smoothstep(0.99955, 0.99968, s) * 0.95 * clear);
+          }
           float occ = 0.0;
           if (cAmt > 0.0 && y > 0.015) {
             vec2 q = d.xz / (y + 0.06) * 1.25 + vec2(cSeed, cSeed * 0.37) + vec2(0.006, 0.0025) * cTime;
@@ -527,7 +538,14 @@ export function createCircuitDay(styleOverrides) {
               c = mix(c, cc, den); occ = den;
             }
           }
-          c += mie * smoothstep(0.9993, 0.9997, s) * 6.0 * sunAmt * (1.0 - cRain) * (1.0 - occ);
+          // High: a veil of wind-combed cirrus above the cumulus, thin enough to keep the sky blue
+          if (cOct > 3.5 && cAmt > 0.0 && y > 0.04) {
+            vec2 cq = vec2(dot(d.xz, sh), dot(d.xz, vec2(-sh.y, sh.x))) / (y + 0.12);
+            float ci = fbm(cq * vec2(0.55, 2.6) + vec2(cSeed * 0.7 + cTime * 0.003, 3.1), 3.0);
+            float cd = smoothstep(0.5, 0.8, ci) * smoothstep(0.04, 0.3, y) * 0.36 * (1.0 - occ) * clear;
+            c = mix(c, cCol + mie * pow(s, 5.0) * 0.3 * sunAmt, cd);
+          }
+          c += mie * smoothstep(0.9993, 0.9997, s) * 6.0 * sunAmt * clear * (1.0 - occ) * (1.0 - cNight);
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
@@ -781,8 +799,10 @@ export function createCircuitDay(styleOverrides) {
         if (!city) face(i, j, sd * wi, sd * wj, -0.1, 0.22, grime, col);
         if (k === 'conc') {
           face(i, j, sd * wi, sd * wj, 0.22, BAND_Y, col);
-          const blk = Math.floor(i / 12) + (sd > 0 ? 3 : 0), bc = (i % 12) === 0 ? C(0x1a1c22) : BAND[(blk * 7) % BAND.length];
+          const blk = Math.floor(i / 12) + (sd > 0 ? 3 : 0), gap = (i % 12) === 0, bc = gap ? C(0x1a1c22) : BAND[(blk * 7) % BAND.length];
+          if (S.night && !gap) walls.surface(0, 0, -0.6); // after dark the sponsor band is a row of LED boards (below the bloom threshold)
           face(i, j, sd * wi, sd * wj, BAND_Y, 1.1, bc);
+          walls.surface(...CONC_S);
           top(i, j, sd * wi, sd * wj, sd * (wi + thick), sd * (wj + thick), 1.1, C(0x8e8f8c));
           face(i, j, sd * (wi + thick), sd * (wj + thick), -0.9, 1.1, dark, col);
           // catch fence: posts every other sample, mesh panel + inward-leaning top
@@ -804,8 +824,13 @@ export function createCircuitDay(styleOverrides) {
             face(i, j, sd * wi, sd * wj, -0.1, 1.0, grime, baseC); // grimy foot fading into the lighter base
             if ((i & 3) === 0) { const a0 = P(T, i, sd * (wi - 0.02), 0.22), b0 = P(T, j, sd * (wj - 0.02), 0.22), t = 0.12; walls.quad(a0, [a0[0] + (b0[0] - a0[0]) * t, a0[1], a0[2] + (b0[2] - a0[2]) * t], [a0[0] + (b0[0] - a0[0]) * t, 1.0 + a0[1] - 0.22, a0[2] + (b0[2] - a0[2]) * t], [a0[0], 1.0 + a0[1] - 0.22, a0[2]], 0x1a1e28); }
             const blk = Math.floor(i / 12) + (sd > 0 ? 5 : 0), post = (i % 12) === 0;
+            if (S.neon && !post) walls.surface(0, 0, -0.7); // lit hoardings
             face(i, j, sd * wi, sd * wj, 1.0, hi - 0.28, post ? C(0x14161c) : mixC(BAND[(blk * 7) % BAND.length], 0x000000, 0.25));
-            face(i, j, sd * wi, sd * wj, hi - 0.28, hi, C(0xdfe4ee));
+            // neon street: the coping is an LED ribbon, broken into dashes that stream past at speed; plain light coping elsewhere
+            const led = S.neon && (i & 3) !== 3;
+            walls.surface(...(led ? [0, 0, -0.85] : PLAIN));
+            face(i, j, sd * wi, sd * wj, hi - 0.28, hi, led ? ((i >> 5) & 1 ? C(0x27f0ff) : C(0xff2bd6)) : S.neon ? C(0x2a3040) : C(0xdfe4ee));
+            walls.surface(...PLAIN);
             if (hi >= 3.5) {
               // catch fence on the tall sections, same mesh path as the circuit fence
               const f0 = sd * (wi + 0.27), f1 = sd * (wj + 0.27), u0 = i * T.ds / 1.3, u1 = (i + 1) * T.ds / 1.3, FH = 1.6, vv = FH / 1.3;
@@ -817,7 +842,9 @@ export function createCircuitDay(styleOverrides) {
           } else face(i, j, sd * wi, sd * wj, 0.22, hi, col, k === barrierKind(j, sd) ? col : col);
           if (Math.abs(hj - hi) > 0.01) walls.tri3(P(T, i, sd * wi, hi), P(T, j, sd * wj, hi), P(T, j, sd * wj, hj), col, col, col);
           const neonLip = city && ((i >> 3) & 1), capCol = neonLip ? C(0xff2bd6) : city ? C(0x596274) : CAP;
+          if (neonLip && S.neon) walls.surface(0, 0, -0.7);
           walls.quad(P(T, i, sd * wi, hi), P(T, j, sd * wj, hj), P(T, j, sd * (wj + thick), hj), P(T, i, sd * (wi + thick), hi), capCol);
+          if (neonLip && S.neon) walls.surface(...PLAIN);
           const bi = P(T, i, sd * (wi + thick), -0.9), bj = P(T, j, sd * (wj + thick), -0.9);
           walls.quad(bi, bj, P(T, j, sd * (wj + thick), hj), P(T, i, sd * (wi + thick), hi), dark);
         }
@@ -958,7 +985,9 @@ export function createCircuitDay(styleOverrides) {
       const p0 = T.at(0, (legs.pit + legs.outer) / 2);
       props.box(p0.x, p0.y + 9.72, p0.z, span + 1.1, 0.55, 0.95, th, STEEL);
       props.box(p0.x, p0.y + 10.08, p0.z, span + 1.35, 0.16, 1.15, th, 0xd7dbe2);
-      props.box(p0.x, p0.y + 9.32, p0.z, span, 0.18, 1.2, th, DARK);
+      props.surface(0, 0, -1.0); // light bar along the underside of the beam, 9 m up: same box as before, now glowing
+      props.box(p0.x, p0.y + 9.32, p0.z, span, 0.18, 1.2, th, S.neon ? 0x9fe8ff : 0xe6eeff);
+      props.surface(0.6, 0.38);
       const parts = [], pods = [];
       let cursor = 0;
       const fw = new THREE.Vector3(Math.sin(th), 0, Math.cos(th));
@@ -2209,7 +2238,19 @@ export function createCircuitDay(styleOverrides) {
         sp.push(Math.cos(a) * r * 900, y * 900, Math.sin(a) * r * 900); const b = 0.55 + R() * 0.45; sc.push(b, b, b * (0.9 + R() * 0.1));
       }
       const sg = keep(new THREE.BufferGeometry()); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); sg.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3));
-      stars = new THREE.Points(sg, keep(new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false })));
+      const starMat = keep(new THREE.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, fog: false, depthWrite: false }));
+      // a few bright stars among many faint ones, slowly twinkling, instead of 700 equal dots
+      starMat.onBeforeCompile = (sh) => {
+        sh.uniforms.uWindTime = uWindTime;
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+          .replace('#include <color_vertex>', `#include <color_vertex>
+          float stH = fract(sin(dot(position, vec3(0.129, 0.782, 0.377))) * 43758.5453), stB = stH * stH * stH * stH;
+          vColor.rgb *= (0.45 + 1.5 * stB) * (0.88 + 0.12 * sin(uWindTime * (1.5 + stH * 3.0) + stH * 60.0));`)
+          .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.7 + 1.0 * stB);');
+      };
+      starMat.customProgramCacheKey = () => 'starsV1';
+      stars = new THREE.Points(sg, starMat);
       stars.frustumCulled = false; stars.renderOrder = -9; group.add(stars);
       const fb = new Builder(), heads = [], poolSpots = [];
       for (let k = 0, got = 0; k < 60 && got < 34; k++) {
@@ -2450,7 +2491,7 @@ export function createCircuitDay(styleOverrides) {
     // wet track: roughness drops, the env map (neon street: coloured signs) shows up as reflections
     // (the asphalt has its own envMap since this task, so these strengths really apply: keep the wet film dark, the puddles do the mirroring)
     mats.asphalt.roughness = mats.pit.roughness = lerp(S.mood.asphalt, Math.min(S.mood.asphalt, 0.42), wt);
-    mats.asphalt.envMapIntensity = mats.pit.envMapIntensity = lerp(S.mood.asphaltEnv, S.mood.asphaltEnv + 0.55, wt);
+    mats.asphalt.envMapIntensity = mats.pit.envMapIntensity = lerp(S.mood.asphaltEnv, S.mood.asphaltEnv + 0.72, wt);
     mats.pit.color.copy(mats.asphalt.color);
     mats.terrain.color.setRGB(1, 1, 1).lerp(tmpCol.setRGB(0.85, 0.9, 0.92), r); mats.verge.color.copy(mats.terrain.color);
     mats.asphalt.userData.uWet.value = wt; // standing water in the dips / at the edges (roadSurface)
@@ -2723,13 +2764,14 @@ export function createCircuitDay(styleOverrides) {
       const top = tmpCol.copy(cTop[0]).lerp(cTop[1], rq), zen = grey([top.r * 0.62, top.g * 0.76, top.b], 0.35).map((x) => x * G * 1.25);
       const bot = lin(tmpCol.copy(cBot[0]).lerp(cBot[1], rq), G);
       const hg = tmpCol.setHex(S.hemi.ground), gnd = [hg.r, hg.g, hg.b].map((x) => (0.07 + x * 1.5) * (1 - 0.3 * rq));
+      const hf = tmpCol.setHex(S.sea ? S.sea.water : S.ground.far), hor = [hf.r, hf.g, hf.b].map((x) => (0.02 + x * 0.6) * (1 - 0.25 * rq)); // skyline: woods, dunes, snow or open sea
       const sc = tmpCol.setHex(S.sun.color), sunCol = lin(sc, 0.6 * (1 - rq) * Math.min(1, S.sky.sunGlow)); // soft glow only: the directional sun already makes the hard highlight
       const ct = S.cloudTint ?? 0.92, cloudCol = [lerp(0.86, 0.52, rq), lerp(0.87, 0.55, rq), lerp(0.9, 0.6, rq)].map((x) => x * ct * G);
-      spec = { key, top: zen, bot, gnd, sunDir: S.sun.dir, sunCol, cloudCol, cover: S.clouds ? lerp(S.cloudCover ?? 0.42, 0.95, rq) : 0, strips: 0.85 * (1 - rq) * Math.min(1, S.sky.sunGlow * 1.2) };
+      spec = { key, top: zen, bot, gnd, hor, sunDir: S.sun.dir, sunCol, cloudCol, cover: S.clouds ? lerp(S.cloudCover ?? 0.42, 0.95, rq) : 0, strips: 0.85 * (1 - rq) * Math.min(1, S.sky.sunGlow * 1.2) };
     }
     scene.environment = envPost.env(M.envKind, spec);
     // three ignores a material's own envMapIntensity unless it has its own envMap: give the asphalt the scene map explicitly so
-    // the dry sheen (mood.asphaltEnv) and the wet reflections (setWeather adds +0.55) actually apply
+    // the dry sheen (mood.asphaltEnv) and the wet reflections (setWeather adds +0.72) actually apply
     mats.asphalt.envMap = mats.pit.envMap = scene.environment;
     // glazing too: dark tinted glass is mostly reflection, so it gets the full sky probe (envMapIntensity 1.0)
     mats.glass.envMap = scene.environment;

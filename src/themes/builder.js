@@ -11,7 +11,8 @@ export class Builder {
   /**
    * surf: also emit `aSurf` = (metalness, roughness, stains) per vertex for a `worldDetail({ surf: true })` material, so one
    * merged mesh can mix painted concrete, Armco steel and metal trims without extra draw calls. Set the current surface with
-   * `b.surface(metal, rough, stain)`; 0 roughness keeps the material's own roughness.
+   * `b.surface(metal, rough, stain)`; 0 roughness keeps the material's own roughness. A negative stain makes the surface glow with
+   * its own colour at that strength (LED boards, light bars): same mesh, same draw call.
    */
   constructor(surf = false) { this.p = []; this.c = []; this.s = surf ? [] : null; this.cur = [0, 0, 0]; }
   surface(metal = 0, rough = 0, stain = 0) { this.cur = [metal, rough, stain]; return this; }
@@ -242,10 +243,19 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
         ${surf ? `{
           // concrete stains (aSurf.z): faint rain-washed streaks, stretched vertically (the grimy foot is in the vertex colours)
           float stR = texture2D(tDetail, vec2((vWDet.x + vWDet.z) / 1.7, vWDet.y / 9.0)).g;
-          float stain = vSurf.z * smoothstep(0.5, 0.8, stR) * (0.6 + 0.4 * dC);
+          float stain = max(vSurf.z, 0.0) * smoothstep(0.5, 0.8, stR) * (0.6 + 0.4 * dC);
           diffuseColor.rgb *= 1.0 - stain * (0.35 + 0.3 * dF);
+        }` : ''}
+        ${kerbRib ? `{
+          // tyre scuffs dragged over the paint, and the shaded side of each rib (both fade out before they could alias)
+          float scuff = smoothstep(0.48, 0.74, dM * 0.55 + dF * 0.45);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.03, 0.034), scuff * 0.34);
+          float ribFade = 1.0 - smoothstep(25.0, 80.0, length(vViewPosition));
+          diffuseColor.rgb *= 1.0 - 0.14 * ribFade * (0.5 + 0.5 * cos((vWDet.x + vWDet.z) * 14.0));
         }` : ''}`);
     if (surf) sh.fragmentShader = sh.fragmentShader
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * max(-vSurf.z, 0.0);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         if (vSurf.y > 0.0) roughnessFactor = vSurf.y * (1.0 + (dM - 0.5) * 0.3);`)
       .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
@@ -275,7 +285,7 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
         normal = normalize(normal + (viewMatrix * vec4((bL - bR), 0.0, (bD - bU), 0.0)).xyz * ${bump.toFixed(3)});
       }`);
   };
-  mat.customProgramCacheKey = () => `wd${fine}${fineScale}${mid}${midScale}${coarse}${coarseScale}${rough}${bump}${patch}${patchAmt}${patch2}${patch2Amt}${vertical}${slope ? JSON.stringify(slope) : ''}${strata ? JSON.stringify(strata) : ''}${grid ? JSON.stringify(grid) : ''}${courses ? JSON.stringify(courses) : ''}${mow ? JSON.stringify(mow) : ''}${surf ? 'surf' : ''}${kerbRib ? 'kr' : ''}`;
+  mat.customProgramCacheKey = () => `wd${fine}${fineScale}${mid}${midScale}${coarse}${coarseScale}${rough}${bump}${patch}${patchAmt}${patch2}${patch2Amt}${vertical}${slope ? JSON.stringify(slope) : ''}${strata ? JSON.stringify(strata) : ''}${grid ? JSON.stringify(grid) : ''}${courses ? JSON.stringify(courses) : ''}${mow ? JSON.stringify(mow) : ''}${surf ? 'surf2' : ''}${kerbRib ? 'kr2' : ''}`;
   return mat;
 }
 
@@ -288,9 +298,10 @@ export function worldDetail(mat, { fine = 0.2, fineScale = 0.6, mid = 0.12, midS
  * a 0.6 m tap): pale chips and dark pits in the albedo, and polished chips in the roughness, so a low sun gives a broken soft
  * sheen instead of a plastic one. Wet (`userData.uWet` 0..1): standing water collects in the dips, at the edges and off the
  * dried racing line; it is near-mirror (low roughness, no bump), so it shows the env map (sky / signs) in patches, not a
- * uniform grey sheen. No screen-space reflections. 8 texture taps (6 on Low).
+ * uniform grey sheen. No screen-space reflections. 8 texture taps (6 on Low, 11 on High: tar-sealed cracks and stone-scale relief).
+ * `damp` 0..1: standing sheen of a street that never quite dries (night city): smooth dark patches that pick up the signs, no puddles.
  */
-export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt = 0.3, bump = 0.5 } = {}) {
+export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt = 0.3, bump = 0.5, damp = 0 } = {}) {
   const tex = detailTexture(), uWet = { value: 0 }, uTime = { value: 0 }, uRain = { value: 0 }, uHigh = { value: 1 };
   const uCarReflPos = { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, -1000, 0, 0)) };
   const uCarReflCol = { value: Array.from({ length: 6 }, () => new THREE.Vector3(1, 0.15, 0.1)) };
@@ -326,24 +337,42 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
         // rubbered groove on the racing line: twin wheel tracks, heavier where the tyres are loaded
         float off = rd - vRoad.z;
         float lane = exp(-off * off / 3.4);
-        float groove = lane * (0.62 - 0.26 * cos(off * 3.9)) * (0.3 + 0.7 * max(rLoad, rBrake)) * (0.55 + 0.9 * stF);
+        float groove = lane * (0.66 - 0.28 * cos(off * 3.9)) * (0.4 + 0.6 * max(rLoad, rBrake)) * (0.55 + 0.9 * stF);
+        // marbles: crumbs of rubber thrown just off the line in the loaded corners
+        float marb = smoothstep(0.62, 0.8, dA) * smoothstep(1.7, 2.7, abs(off)) * (1.0 - smoothstep(3.4, 5.0, abs(off))) * rLoad;
+        road *= 1.0 - marb * 0.5;
+        // High: cracks sealed with tar on the older stretches (a contour of the blotch noise, box-filtered so it thins out far away)
+        float seal = 0.0;
+        if (uHigh > 0.5) {
+          float crN = texture2D(tDetail, wq / 31.0 + vec2(0.19, 0.53)).g, crW = max(fwidth(crN), 0.0005);
+          seal = clamp((0.012 + crW * 0.5 - abs(crN - 0.5)) / crW, 0.0, 1.0) * min(1.0, 0.024 / crW) * (1.0 - smoothstep(0.35, 0.5, secH)) * smoothstep(0.42, 0.6, dC);
+          road *= 1.0 - seal * 0.5;
+        }
         // braking zones: individual dark streaks laid down by locked / loaded tyres, plus the odd stray mark off line
         float skid = smoothstep(0.56, 0.7, stF) * exp(-off * off / 9.0) * rBrake * 0.85;
         skid += smoothstep(0.69, 0.76, stF) * smoothstep(0.6, 0.75, dC) * 0.35;
-        float rub = clamp((groove * 0.85 + skid) * ${rubber.toFixed(3)}, 0.0, 0.88);
+        float rub = clamp((groove * 0.95 + skid) * ${rubber.toFixed(3)}, 0.0, 0.88);
         diffuseColor.rgb = mix(road, vec3(0.015, 0.015, 0.018) * (0.8 + 0.4 * dF), rub);
         // standing water: dips (coarse / blotch noise), the drained edges and off the racing line (the line dries first)
         float pudH = dC * 0.4 + dM * 0.48 + dF * 0.12 + smoothstep(rHalf - 3.0, rHalf, abs(rd)) * 0.14 - lane * 0.12;
         float pud = smoothstep(0.78 - uWet * 0.13, 0.9 - uWet * 0.13, pudH) * smoothstep(0.05, 0.4, uWet);
-        diffuseColor.rgb *= 1.0 - pud * 0.52;`)
+        diffuseColor.rgb *= 1.0 - pud * 0.52;
+        float dampK = ${damp.toFixed(3)} * smoothstep(0.4, 0.66, dC * 0.45 + dM * 0.55) * (1.0 - rub * 0.5) * (1.0 - uWet);
+        diffuseColor.rgb *= 1.0 - dampK * 0.3;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.24 + edge * 0.05 - chip * 0.28 + pit * 0.08, 0.04, 1.0);
+        roughnessFactor = clamp(roughnessFactor + (dM - 0.5) * 0.2 - rub * 0.24 + edge * 0.05 - chip * 0.28 + pit * 0.08 - seal * 0.26, 0.04, 1.0);
+        roughnessFactor = mix(roughnessFactor, 0.2, dampK * 0.85);
         roughnessFactor = mix(roughnessFactor, 0.045, pud);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         #ifdef ROAD_BUMP
         {
           float bR = texture2D(tDetail, (wq + vec2(0.025, 0.0)) / 2.3).r, bU = texture2D(tDetail, (wq + vec2(0.0, 0.025)) / 2.3).r;
           vec2 nPert = vec2(dF - bR, dF - bU) * ${bump.toFixed(3)} * (1.0 - rub * 0.6) * (1.0 - pud);
+          // High: relief of the single stones (mips flatten it within a few metres, so only the road right by the car sparkles)
+          if (uHigh > 0.5) {
+            float aX = texture2D(tDetail, (wq + vec2(0.008, 0.0)) / 0.61 + vec2(0.37, 0.71)).r, aZ = texture2D(tDetail, (wq + vec2(0.0, 0.008)) / 0.61 + vec2(0.37, 0.71)).r;
+            nPert += vec2(dA - aX, dA - aZ) * ${(bump * 0.6).toFixed(3)} * (1.0 - rub * 0.7) * (1.0 - pud) * (1.0 - dampK * 0.7);
+          }
           // Animated raindrop ripple rings across standing puddles (fades cleanly with distance so zero shimmer)
           if (pud > 0.05 && uRain > 0.03) {
             float ripFade = (1.0 - smoothstep(22.0, 62.0, length(vViewPosition))) * pud * uRain;
@@ -378,7 +407,7 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
           // Grazing Fresnel boost: standing water mirrors the sky/neon vividly, dry polished rubber catches low-angle sun sheen
           float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           float fres = pow(1.0 - nv, 3.0);
-          radiance *= 1.0 + pud * (0.48 + 0.65 * fres) + rub * fres * 0.18;
+          radiance *= 1.0 + pud * (0.48 + 0.65 * fres) + rub * fres * 0.18 + uWet * (1.0 - pud) * fres * 0.4 + dampK * (0.45 + 0.9 * fres);
           if (uHigh > 0.5 && uWet > 0.05) {
             // High-only local wet-road & puddle mirror reflections of nearby cars' brake/rain lights
             float wetRefl = clamp(uWet * 0.55 + pud * 0.95, 0.0, 1.0);
@@ -406,7 +435,7 @@ export function roadSurface(mat, { rubber = 1, dust = [0.5, 0.46, 0.4], dustAmt 
         }
         #endif`);
   };
-  mat.customProgramCacheKey = () => `roadV2${rubber}${dust}${dustAmt}${bump}`;
+  mat.customProgramCacheKey = () => `roadV3${rubber}${dust}${dustAmt}${bump}:${damp}`;
   mat.defines = { ...(mat.defines || {}), ROAD_BUMP: '' };
   /** Low graphics drops the two extra grain taps of the micro-bump (the albedo detail stays) */
   mat.userData.setRoadBump = (on) => { const has = 'ROAD_BUMP' in mat.defines; if (on === has) return; if (on) mat.defines.ROAD_BUMP = ''; else delete mat.defines.ROAD_BUMP; mat.needsUpdate = true; };

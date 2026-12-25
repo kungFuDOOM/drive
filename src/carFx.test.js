@@ -31,6 +31,14 @@ describe('tyre effects pool', () => {
     const fy = new CarFx(); frames(fy, car({ wheelspin: 0.8, v: 20 }), m, 60); expect(fy.alive()).toBe(0);
     const fz = new CarFx(); frames(fz, car({ lockup: 0.9, surface: 'grass' }), m, 60); expect(fz.mCount).toBe(0); // no marks on grass
   });
+  it('a car sliding well past its grip limit leaves thin rear smoke and lighter marks than a lock-up; cornering at the limit leaves none', () => {
+    const run = (o) => { const fx = new CarFx(), m = makeCar('gp', TEAMS[0], false, false, 0); frames(fx, car(o), m, 90); return fx; };
+    const clean = run({ latFrac: 1.1 }), slide = run({ latFrac: 2.4 }), lock = run({ lockup: 0.9 });
+    expect(clean.alive()).toBe(0); expect(clean.mCount).toBe(0);
+    expect(slide.alive()).toBeGreaterThan(5); expect(slide.mCount).toBeGreaterThan(5);
+    expect(lock.alive()).toBeGreaterThan(slide.alive());
+    expect(Math.max(...slide.mk)).toBeLessThan(Math.max(...lock.mk));
+  });
   it('is deterministic (no Math.random) and does nothing for ghosts or a stopped clock', () => {
     const run = () => { pose.x = 10; pose.z = 20; const fx = new CarFx(), m = makeCar('gp', TEAMS[0], false, false, 0); frames(fx, car({ lockup: 0.8, surface: 'asphalt' }), m, 40); frames(fx, car({ surface: 'gravel' }), m, 40); return Array.from(fx.px).concat(Array.from(fx.col)).join(); };
     expect(run()).toBe(run());
