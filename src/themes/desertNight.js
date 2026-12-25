@@ -4,7 +4,7 @@ import { createCircuitDay } from './circuitDay.js';
 
 export const DESERT_NIGHT_STYLE = {
   name: 'desertNight',
-  sky: { top: 0x060a22, bot: 0x2c2552, rainTop: 0x10142a, rainBot: 0x26263c, sunGlow: 0.2 },
+  sky: { top: 0x060a22, bot: 0x2c2552, rainTop: 0x10142a, rainBot: 0x26263c, sunGlow: 0.2, glow: 0x5a3440 }, // glow: last warm light above the dunes
   fog: [280, 1300],
   sun: { color: 0xa9b8ff, intensity: 1.6, dir: [0.42, 0.78, -0.32], rainColor: 0x8a94b0, rainIntensity: 1.5 },
   hemi: { sky: 0x6c78c0, ground: 0x5a3e2a, intensity: 0.85 },

@@ -488,6 +488,7 @@ function gpBody(team, teamIndex, detail = BODY_DETAIL) {
   rearWing(m, kit.wing, C1, C1l, C2);
   m.box(0, 0.5, -2.1, 0.4, 0.28, 0.5, DARK); // gearbox
   m.box(0, 0.32, -2.55, 0.9, 0.08, 0.35, CARBON, 0.18); // diffuser tail
+  if (D2) diffuserStrakes(m, [0.16, 0.36]); // 48 triangles: the largest GP livery stays under the 2200 budget
   // --- floor + front axle suspension fairing (the underside is never seen: 9.5 cm above the road)
   m.slab([[0.32, 2.3], [0.62, 1.25], [0.84, 0.95], [0.86, -0.7], [0.62, -1.2], [0.5, -2.35], [-0.5, -2.35], [-0.62, -1.2], [-0.86, -0.7], [-0.84, 0.95], [-0.62, 1.25], [-0.32, 2.3]], 0.095, 0.14, CARBON, DARK, false);
   // --- wishbones & push rods (visible suspension): bare metal
@@ -506,6 +507,10 @@ function gpBody(team, teamIndex, detail = BODY_DETAIL) {
   numberDecal(m, num, 0, 1.3, topAt, 0.06, padCol, digCol, false, plate); // nose
   numberDecal(m, num, 0, -1.42, topAt, 0.034, padCol, digCol, true, plate); // engine cover (behind the airbox, ahead of the spine fin)
   return m;
+}
+/** Vertical fences hanging under the diffuser, seen from behind (12 triangles each, mirrored). Uses the current surface (bare carbon). */
+function diffuserStrakes(m, xs) {
+  m.mirrored(() => { for (const x of xs) m.plate([[-2.38, 0.13], [-2.38, 0.27], [-2.7, 0.33], [-2.7, 0.17]], x, x + 0.018, CARBON); });
 }
 const WHEELS_GP_HUBS = [[0.95, 1.9], [-0.95, 1.9], [1.05, -1.65], [-1.05, -1.65]];
 
@@ -765,6 +770,7 @@ function speedwayBody(team, teamIndex, detail = BODY_DETAIL) {
   m.beam([0.14, 0.7, -2.2], [0.14, 1.26, -2.5], 0.06, CARBON, false); m.beam([-0.14, 0.7, -2.2], [-0.14, 1.26, -2.5], 0.06, CARBON, false);
   m.box(0, 0.52, -2.3, 0.6, 0.3, 0.6, DARK);
   m.box(0, 0.12, -0.1, 1.5, 0.05, 4.4, CARBON);
+  if (D2) { m.box(0, 0.32, -2.55, 1.05, 0.07, 0.35, CARBON, 0.18); diffuserStrakes(m, [0.2, 0.42]); }
   m.surf(SURF.metal);
   for (const [x, z] of WHEEL_POS.speedway) {
     const sx = Math.sign(x), hub = [x - sx * 0.27, 0.43, z], zf = z > 0 ? 1 : -1;
@@ -842,29 +848,84 @@ export const rimColor = (team) => (lum(team.c2) > 0.28 ? team.c2 : lum(team.c1) 
 const compoundRing = { dry: 0xf2f2f6, wet: 0x2f8fff };
 
 // ---------------------------------------------------------------- lamps (brake + rain light + exhaust boost + hot brake discs), vertex colours rewritten per frame
-const LAMP_QUADS = 8; // 0,1 = brake lamps (L/R), 2 = rain light, 3 = boost exhaust flame, 4..7 = glowing carbon brake discs (FL/FR/RL/RR)
-function lampGeometry(cls) {
+// Lamp slots, each a core quad + a glow quad: 0,1 = brake lamps (L/R), 2 = rain / ERS light, 3 = exhaust mouth, 4..7 = glowing carbon
+// brake discs (FL/FR/RL/RR), 8,9 = LED strips on the rear-wing endplates, 10..13 = brake calipers, 14,15 = boost plume (flat + upright).
+// `aLamp` = (u, v, shape): the lamp material shapes every quad in the shader (LED dots, round falloff, disc ring, caliper arc, flame).
+const LAMP = { led: 0, glow: 1, disc: 2, caliper: 3, plume: 4, strip: 5 };
+/** Rear edge of the endplates the LED strips sit on, per wing: [x, z, y0, y1] (all a few mm behind the plate). */
+const ENDPLATE_LED = { std: [0.89, -2.757, 0.74, 1.18], twin: [0.89, -2.757, 0.74, 1.18], swan: [0.89, -2.757, 1.03, 1.2], big: [0.95, -2.827, 0.78, 1.28], speedway: [1.07, -2.907, 0.84, 1.4] };
+function lampGeometry(cls, wing = 'std') {
   const sw = cls === 'speedway', z = sw ? -2.512 : -2.412, yb = sw ? 0.52 : 0.5, g = new THREE.BufferGeometry();
-  const pos = [], spots = [[0.15, yb, z], [-0.15, yb, z], [0, yb - 0.1, z], [0, yb - 0.06, z - 0.03]];
-  for (let i = 0; i < 4; i++) {
-    const [x, y, zz] = spots[i];
-    for (const sc of [1, 2.4]) { // core, glow
-      const w = (i === 3 ? 0.075 : i === 2 ? 0.07 : 0.085) * sc, h = (i === 3 ? 0.075 : i === 2 ? 0.05 : 0.06) * sc;
-      pos.push(x - w, y - h, zz, x + w, y - h, zz, x + w, y + h, zz, x - w, y - h, zz, x + w, y + h, zz, x - w, y + h, zz);
-    }
+  const pos = [], lamp = [];
+  /** quad a b c d = corners at (u, v) = (-1,-1) (1,-1) (1,1) (-1,1) */
+  const quad = (a, b, c, d, shape) => { for (const [p, u, v] of [[a, -1, -1], [b, 1, -1], [c, 1, 1], [a, -1, -1], [c, 1, 1], [d, -1, 1]]) { pos.push(p[0], p[1], p[2]); lamp.push(u, v, shape); } };
+  const rear = (x, y, zz, w, h, shape) => quad([x - w, y - h, zz], [x + w, y - h, zz], [x + w, y + h, zz], [x - w, y + h, zz], shape);
+  const side = (x, y, zc, r, shape) => quad([x, y - r, zc - r], [x, y - r, zc + r], [x, y + r, zc + r], [x, y + r, zc - r], shape);
+  for (const [x, y, zz, w, h, shape] of [[0.15, yb, z, 0.085, 0.06, LAMP.led], [-0.15, yb, z, 0.085, 0.06, LAMP.led], [0, yb - 0.1, z, 0.075, 0.06, LAMP.led], [0, yb - 0.06, z - 0.03, 0.075, 0.075, LAMP.glow]]) {
+    rear(x, y, zz, w, h, shape); rear(x, y, zz, w * 3.2, h * 3.6, LAMP.glow);
   }
-  // 4 brake disc glow quads tucked inboard of the wheel spokes (YZ planes facing outward so they shine through the open spokes)
-  const W = WHEEL_POS[sw ? 'speedway' : 'gp'], R = WHEEL_R[sw ? 'speedway' : 'gp'];
-  for (let wi = 0; wi < 4; wi++) {
-    const [wx, wz] = W[wi], sx = Math.sign(wx), x = wx + sx * (sw ? 0.15 : 0.13);
-    for (const sc of [1, 1.55]) {
-      const r = R * 0.34 * sc;
-      pos.push(x, R - r, wz - r, x, R - r, wz + r, x, R + r, wz + r, x, R - r, wz - r, x, R + r, wz + r, x, R + r, wz - r);
-    }
+  // brake discs: just outboard of the wheel's own (opaque) disc, so the heat shows through the open rim; the halo spills over the wheel face
+  const W = WHEEL_POS[sw ? 'speedway' : 'gp'], R = WHEEL_R[sw ? 'speedway' : 'gp'], hw = WHEEL_W[sw ? 'speedway' : 'gp'] / 2;
+  const hub = (wi, off) => W[wi][0] + Math.sign(W[wi][0]) * off;
+  for (let wi = 0; wi < 4; wi++) { side(hub(wi, hw - 0.035), R, W[wi][1], R * 0.42, LAMP.disc); side(hub(wi, hw + 0.09), R, W[wi][1], R * 0.72, LAMP.glow); }
+  const [ex, ez, e0, e1] = ENDPLATE_LED[sw ? 'speedway' : wing] || ENDPLATE_LED.std;
+  for (const sx of [1, -1]) { rear(sx * ex, (e0 + e1) / 2, ez, 0.024, (e1 - e0) / 2, LAMP.strip); rear(sx * ex, (e0 + e1) / 2, ez, 0.15, (e1 - e0) * 0.72, LAMP.glow); }
+  // calipers do not turn with the wheel: they stay put behind the spinning spokes (second quad of the slot is unused: zero size)
+  for (let wi = 0; wi < 4; wi++) { side(hub(wi, hw - 0.028), R, W[wi][1], R * 0.42, LAMP.caliper); side(hub(wi, hw - 0.028), R, W[wi][1], 0, LAMP.caliper); }
+  // boost plume: v runs from the exhaust mouth (-1) to the tail (+1)
+  const py = yb - 0.06, pz = z - 0.03;
+  for (const up of [0, 1]) for (const [w, len] of [[0.055, 0.5], [0.12, 1.05]]) {
+    const c = (s, zz) => (up ? [0, py + s * w, zz] : [s * w, py, zz]);
+    quad(c(-1, pz), c(1, pz), c(1, pz - len), c(-1, pz - len), LAMP.plume);
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aLamp', new THREE.Float32BufferAttribute(lamp, 3));
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length / 3 * 4), 4));
   return g;
+}
+/** Shapes the lamp quads (see LAMP). The vertex colour carries tint and strength; this only sculpts the alpha and the hot core. */
+function lampShader(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aLamp;\nvarying vec3 vLamp;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = aLamp;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLamp;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        {
+          vec2 lq = vLamp.xy;
+          vec2 lfw = fwidth(lq);
+          float lr = length(lq), shape = floor(vLamp.z + 0.5), la = 1.0;
+          if (shape < 0.5) {
+            // LED cluster: 4 x 3 emitters behind a rounded lens; melts into one bright lamp once an emitter is under ~3 px
+            vec2 lc = fract((lq * 0.5 + 0.5) * vec2(4.0, 3.0)) - 0.5;
+            float dots = 1.0 - smoothstep(0.22, 0.46, length(lc));
+            dots = mix(dots, 0.8, smoothstep(0.08, 0.3, max(lfw.x, lfw.y)));
+            vec2 le = 1.0 - smoothstep(vec2(0.82), vec2(1.0), abs(lq));
+            la = le.x * le.y;
+            diffuseColor.rgb *= 0.45 + 0.85 * dots;
+          } else if (shape < 1.5) {
+            float fall = max(0.0, 1.0 - lr);
+            la = fall * fall;
+          } else if (shape < 2.5) {
+            // carbon disc: hottest in the swept ring, dark at the hat
+            la = smoothstep(0.24, 0.46, lr) * (1.0 - smoothstep(0.86, 1.0, lr));
+            diffuseColor.rgb *= 0.7 + 0.6 * smoothstep(0.4, 0.7, lr) * (1.0 - smoothstep(0.7, 0.95, lr));
+          } else if (shape < 3.5) {
+            // caliper: a block clamped over the rear quarter of the disc
+            la = smoothstep(0.42, 0.48, lr) * (1.0 - smoothstep(0.9, 0.96, lr)) * smoothstep(0.62, 0.7, -lq.x / max(lr, 0.001));
+          } else if (shape < 4.5) {
+            float lt = lq.y * 0.5 + 0.5, lw = mix(1.0, 0.3, lt), tail = 1.0 - lt;
+            la = (1.0 - smoothstep(0.15, 1.0, abs(lq.x) / lw)) * tail * sqrt(tail) * (0.78 + 0.22 * cos(lt * 26.0));
+          } else {
+            float seg = 1.0 - smoothstep(0.3, 0.48, abs(fract(lq.y * 5.0) - 0.5));
+            la = mix(seg, 0.75, smoothstep(0.03, 0.12, lfw.y)) * (1.0 - smoothstep(0.7, 1.0, abs(lq.x)));
+          }
+          diffuseColor.a *= la;
+        }`);
+  };
+  mat.customProgramCacheKey = () => 'carLampV1';
+  return mat;
 }
 
 /** Sculpted open-wheel contact shadow alpha map (chassis floor + 4 tyre patches + front/rear wing occlusion; 0 extra draw calls). */
@@ -886,7 +947,8 @@ function blobTexture() {
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     // u in [-1, 1] across 2.7 m width; v in [-1, 1] along 5.8 m length (+v = nose/front, -v = rear)
     const u = ((x + 0.5) / W) * 2 - 1;
-    const v = 1 - ((y + 0.5) / H) * 2;
+    // (the plane is laid down with rotateX(-90 deg), which puts the top row of the canvas at the rear of the car)
+    const v = ((y + 0.5) / H) * 2 - 1;
     // Dense under-floor / sidepod core
     let a = rbox(u, v, 0, -0.04, 0.54, 0.66, 3.2, 0.42) * 0.92;
     // Tapered nose cone shadow
@@ -894,10 +956,11 @@ function blobTexture() {
     // Front wing + rear wing soft ground occlusion
     a = Math.max(a, rbox(u, v, 0, 0.80, 0.72, 0.14, 3.0, 0.55) * 0.42);
     a = Math.max(a, rbox(u, v, 0, -0.76, 0.68, 0.16, 3.0, 0.55) * 0.48);
-    // 4 crisp tyre contact patches at open-wheel corners
-    for (const sx of [-1, 1]) {
-      a = Math.max(a, ell(u, v, sx * 0.72, 0.58, 0.26, 0.20, 0.55) * 0.88);
-      a = Math.max(a, ell(u, v, sx * 0.77, -0.52, 0.27, 0.21, 0.55) * 0.92);
+    // 4 tyres: a soft pool of occlusion round each wheel plus a tight, near-black contact patch where the rubber meets the road.
+    // Centres are the real hubs (WHEEL_POS.gp over the 1.35 x 2.9 m half-size of the quad)
+    for (const sx of [-1, 1]) for (const [cx, cz] of [[0.704, 0.655], [0.778, -0.569]]) {
+      a = Math.max(a, ell(u, v, sx * cx, cz, 0.28, 0.2, 0.7) * 0.8);
+      a = Math.max(a, rbox(u, v, sx * cx, cz, 0.2, 0.075, 3.0, 0.5));
     }
     // Soft outer ambient skirt so edges never clip at the quad border
     const edge = 1 - sm(0.76, 1.0, Math.max(Math.abs(u), Math.abs(v)));
@@ -924,7 +987,7 @@ const uCarWet = { value: 0 }, uCarHigh = { value: 1 }, uCarTime = { value: 0 };
 function surfaceShader(mat, physical) {
   const pick = (paint, carbon, metal, glass, rubber, matte = paint, flake = paint, chrome = paint) => `(sPaint * ${paint.toFixed(3)} + sCarbon * ${carbon.toFixed(3)} + sMetal * ${metal.toFixed(3)} + sGlass * ${glass.toFixed(3)} + sRubber * ${rubber.toFixed(3)} + sMatte * ${matte.toFixed(3)} + sFlake * ${flake.toFixed(3)} + sChrome * ${chrome.toFixed(3)})`;
   // body paint follows the brief; a "painted" wheel part (white marker spoke, hub nut) is satin alloy paint without clear-coat
-  const rough = physical ? pick(0.3, 0.45, 0.3, 0.05, 0.85, 0.82, 0.34, 0.07) : pick(0.42, 0.45, 0.3, 0.05, 0.85);
+  const rough = physical ? pick(0.3, 0.38, 0.28, 0.05, 0.85, 0.82, 0.34, 0.07) : pick(0.42, 0.45, 0.26, 0.05, 0.85);
   const metal = physical ? pick(0.05, 0.2, 0.9, 0, 0, 0, 0.72, 1) : pick(0.25, 0.2, 0.9, 0, 0);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCarWet = uCarWet;
@@ -942,30 +1005,46 @@ function surfaceShader(mat, physical) {
         float sPaint = 1.0 - sCarbon - sMetal - sGlass - sRubber - sMatte - sFlake - sChrome;
         roughnessFactor = ${rough};
         {
-          // Subtle vertical contact occlusion near the floor / bargeboards for grounded 3D bodywork depth
-          float floorAO = mix(0.84, 1.0, smoothstep(0.08, 0.36, vCarP.y));
-          diffuseColor.rgb *= floorAO;
-          // Rubber tyre detail: scrubbed racing tread is slightly smoother than matte sidewalls
-          if (sRubber > 0.5) {
-            float rad = length(vCarP.yz);
-            float treadZone = smoothstep(0.30, 0.36, rad);
-            roughnessFactor = mix(roughnessFactor, 0.68, treadZone * 0.55);
-          }
+          ${physical ? `// vertical contact occlusion near the floor / bargeboards (body only: wheel positions are wheel-local and would spin it round)
+          diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(0.08, 0.4, vCarP.y));
+          {
+            // shut lines across the nose and engine cover, box-filtered over the pixel footprint so they thin out instead of shimmering
+            float pz = max(fwidth(vCarP.z), 0.0005), skinM = sPaint + sFlake + sMatte + sChrome;
+            float gapA = clamp((0.006 + pz * 0.5 - abs(vCarP.z - 1.72)) / pz, 0.0, 1.0), gapB = clamp((0.006 + pz * 0.5 - abs(vCarP.z + 1.05)) / pz, 0.0, 1.0);
+            diffuseColor.rgb *= 1.0 - 0.75 * skinM * max(gapA, gapB) * min(1.0, 0.012 / pz);
+            // cooling louvres in the sidepod tops (their average tone far away)
+            float lx = abs(vCarP.x);
+            float lvM = skinM * smoothstep(0.45, 0.46, lx) * (1.0 - smoothstep(0.61, 0.62, lx)) * smoothstep(-1.0, -0.99, vCarP.z) * (1.0 - smoothstep(-0.63, -0.62, vCarP.z)) * smoothstep(0.66, 0.67, vCarP.y) * (1.0 - smoothstep(0.84, 0.85, vCarP.y));
+            float slat = 1.0 - smoothstep(0.16, 0.3, abs(fract(vCarP.z * 13.0) - 0.5));
+            slat = mix(slat, 0.45, smoothstep(0.012, 0.035, pz));
+            diffuseColor.rgb *= 1.0 - 0.78 * lvM * slat;
+            roughnessFactor = mix(roughnessFactor, 0.7, lvM * slat);
+          }` : `{
+            // concentric only (invisible under spin): moulded ribs in the sidewall, turned grooves in rim and disc, scrubbed tread centre
+            float wr = length(vCarP.yz), wfw = fwidth(wr);
+            float ribs = sin(wr * 380.0) * (1.0 - smoothstep(0.004, 0.01, wfw));
+            float treadZone = sRubber * smoothstep(0.362, 0.374, wr);
+            diffuseColor.rgb *= 1.0 + ribs * (sRubber * (1.0 - treadZone) * 0.14 + sMetal * 0.08);
+            diffuseColor.rgb *= mix(1.0, mix(1.22, 0.84, smoothstep(0.04, 0.2, abs(vCarP.x))), treadZone);
+            roughnessFactor = clamp(roughnessFactor + ribs * sMetal * 0.1, 0.05, 1.0);
+            roughnessFactor = mix(roughnessFactor, 0.66, treadZone * 0.6);
+          }`}
           // carbon twill: 8 mm tows, alternate cells run along x / y; only drawn while a tow covers a few pixels
           vec2 wv = (vCarP.xz + vCarP.y * vec2(0.71, 0.53)) * 125.0;
           float wFade = sCarbon * (1.0 - smoothstep(0.25, 0.7, max(fwidth(wv.x), fwidth(wv.y))));
           vec2 wc = floor(wv), wf = fract(wv);
           float warp = mod(wc.x + wc.y, 2.0);
           float tow = 1.0 - abs(mix(wf.x, wf.y, warp) - 0.5) * 2.0; // 0 at the tow edge, 1 on its crown
-          diffuseColor.rgb *= 1.0 + wFade * ((warp - 0.5) * 0.5 + (tow - 0.5) * 0.4);
-          roughnessFactor += wFade * (0.5 - tow) * 0.2;
-          // Fine metallic paint flake micro-sparkle in car space (fades smoothly at distance)
-          if (sFlake > 0.5) {
+          diffuseColor.rgb *= 1.0 + wFade * ((warp - 0.5) * 0.7 + (tow - 0.5) * 0.5);
+          roughnessFactor += wFade * (0.5 - tow) * 0.24;
+          // Fine paint flake micro-sparkle in car space (fades smoothly at distance): strong in metallic finishes, a hint in gloss paint on High
+          float flakeK = sFlake${physical ? ' + sPaint * 0.35 * uCarHigh' : ''};
+          if (flakeK > 0.01) {
             vec2 fl = (vCarP.xz + vCarP.y * vec2(0.41, 0.89)) * 220.0;
             float fFade = 1.0 - smoothstep(0.3, 0.8, max(fwidth(fl.x), fwidth(fl.y)));
             vec2 fc = floor(fl);
             float fh = fract(sin(dot(fc, vec2(127.1, 311.7))) * 43758.5453);
-            float glint = smoothstep(0.82, 0.98, fh) * fFade;
+            float glint = smoothstep(0.82, 0.98, fh) * fFade * flakeK;
             roughnessFactor = max(0.08, roughnessFactor - glint * 0.22);
             diffuseColor.rgb *= 1.0 + glint * 0.16;
           }
@@ -1008,24 +1087,24 @@ function surfaceShader(mat, physical) {
         #endif`);
     if (physical) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
-        material.clearcoat = ${pick(0.8, 0.3, 0, 1, 0, 0, 1, 0)};
+        material.clearcoat = ${pick(0.8, 0.6, 0, 1, 0, 0, 1, 0)};
         material.clearcoat = clamp(material.clearcoat + uCarWet * 0.25 * (1.0 - sRubber), 0.0, 1.0);
-        material.clearcoatRoughness = min(mix(${pick(0.16, 0.3, 0.3, 0.045, 0.3)}, 0.06, uCarWet * 0.7) + geometryRoughness, 1.0);
+        material.clearcoatRoughness = min(mix(${pick(0.1, 0.2, 0.3, 0.045, 0.3)}, 0.06, uCarWet * 0.7) + geometryRoughness, 1.0);
         #endif`);
   };
-  mat.customProgramCacheKey = () => 'carSurfV2' + (physical ? 'P' : 'S');
+  mat.customProgramCacheKey = () => 'carSurfV3' + (physical ? 'P' : 'S');
   return mat;
 }
 // glossy clear-coated paint (vertex colours carry livery, glass and trim); env map + sun give the reflections. The uniform values
 // below are the paint row of the table (used as is by anything that ignores aSurf); modest env so the sky reads as gloss, not a pale film
-const bodyMat = surfaceShader(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.16, envMapIntensity: 0.45 }), true);
+const bodyMat = surfaceShader(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.1, envMapIntensity: 0.55 }), true);
 // wheels: matte rubber, metal rims and discs (no clearcoat)
-const wheelMat = surfaceShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3, envMapIntensity: 0.45 }), false);
+const wheelMat = surfaceShader(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.3, envMapIntensity: 0.52 }), false);
 // contact shadow (dense under the floor, short falloff): plants the car even on Low, under the real sun shadow
-const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, map: blobTexture() });
+const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.84, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, map: blobTexture() });
 const markMat = new THREE.MeshBasicMaterial({ color: 0xffee33, fog: false });
 const ghostMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
-const lampMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide }); // >1 so lit lamps bloom
+const lampMat = lampShader(new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(2.6, 2.6, 2.6), transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, forceSinglePass: true })); // >1 so lit lamps bloom
 const shadowGeo = new THREE.PlaneGeometry(2.7, 5.8).rotateX(-Math.PI / 2);
 
 // ---------------------------------------------------------------- geometry cache
@@ -1064,7 +1143,7 @@ export function wheelGeometry(cls, team, compound = 'dry', lod = wheelLod) {
   if (!g) { g = wheelMesh(cls, rgb(rimHex), rgb(ringHex), true, lod).geometry(); wheelCache.set(key, g); if (team.livery) remember(wheelCache, key); }
   return g;
 }
-const lampGeo = (cls) => { let g = lampCache.get(cls); if (!g) { g = lampGeometry(cls); lampCache.set(cls, g); } return g; };
+const lampGeo = (cls, wing = 'std') => { const key = cls + ':' + wing; let g = lampCache.get(key); if (!g) { g = lampGeometry(cls, wing); lampCache.set(key, g); } return g; };
 
 // ---------------------------------------------------------------- the car
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _one = new THREE.Vector3(1, 1, 1);
@@ -1093,7 +1172,7 @@ export function makeCar(cls, team, isPlayer = false, ghost = false, teamIndex = 
   let lamps = null;
   const brakeLight = { intensity: 0, on: false }, rainLight = { intensity: 0, on: false };
   if (!ghost) {
-    lamps = new THREE.Mesh(lampGeo(k).clone(), lampMat); // own colour attribute per car, shared positions are cloned (tiny)
+    lamps = new THREE.Mesh(lampGeo(k, parseKit(team.livery?.kit).wing).clone(), lampMat); // own colour attribute per car, shared positions are cloned (tiny)
     lamps.renderOrder = 3; // static positions (only colours change): the geometry bounding sphere is valid, so culling stays on lamps.name = 'lamps';
     pivot.add(lamps);
   }
@@ -1111,7 +1190,7 @@ export function makeCar(cls, team, isPlayer = false, ghost = false, teamIndex = 
     group, pivot, body, wheels, frontPivots, wheelMesh: wheelMeshInst, lamps, brakeLight, rainLight, mark, cls: k, ghost, shadow, team, teamIndex,
     number: numberOf(team, teamIndex), tire: 'dry',
     // animation state (visual only)
-    anim: { pitch: 0, roll: 0, bob: 0, kerbMix: 0, steer: 0, t: 0, dist: 0, rainPhase: 0, bumpPhase: 0, vib: 0, brakeHeat: 0, boostGlow: 0 },
+    anim: { pitch: 0, roll: 0, bob: 0, kerbMix: 0, steer: 0, t: 0, dist: 0, rainPhase: 0, bumpPhase: 0, vib: 0, brakeHeat: 0, boostGlow: 0, ers: 0 },
     setTire(compound) {
       if (compound === car.tire) return;
       car.tire = compound; wheelMeshInst.geometry = wheelGeometry(k, team, compound);
@@ -1211,6 +1290,8 @@ export function animateCar(car, st, dt) {
   const rainOn = (st.rain || 0) > 0.25;
   a.rainPhase += dt;
   car.rainLight.on = rainOn; car.rainLight.intensity = rainOn ? (Math.sin(a.rainPhase * 11) > 0 ? 1 : 0.15) : 0;
+  // energy harvesting: the centre light pulses red under heavy braking from speed (dry only; in the wet it is the rain light). Under 3 Hz.
+  a.ers = !rainOn && braking && Math.abs(v) > 34 ? (Math.sin(a.rainPhase * 18) > 0 ? 1 : 0.12) : 0;
   const heatIn = braking && Math.abs(v) > 18 ? clamp((Math.abs(v) / 70) * Math.max(st.brake || 0, clamp(-(st.longAcc || 0) / 35, 0, 1)), 0, 1) : 0;
   const hk = 1 - Math.exp(-Math.min(dt, 0.1) * (heatIn > (a.brakeHeat || 0) ? 5.5 : 1.4));
   a.brakeHeat = (a.brakeHeat || 0) + (heatIn - (a.brakeHeat || 0)) * hk;
@@ -1228,25 +1309,40 @@ function setLamp(arr, quad, red, grn, blu, ac, ag) {
     arr[i] = red; arr[i + 1] = grn; arr[i + 2] = blu; arr[i + 3] = v >= 6 ? ag : ac;
   }
 }
+/** boost plume slot: hot white-gold inner tongue, wide blue sheath */
+function setPlume(arr, quad, k) {
+  const o = quad * 12 * 4;
+  for (let v = 0; v < 12; v++) {
+    const i = o + v * 4, outer = v >= 6;
+    arr[i] = outer ? 0.22 : 1.0; arr[i + 1] = outer ? 0.4 : 0.74; arr[i + 2] = outer ? 1.0 : 0.5; arr[i + 3] = (outer ? 0.42 : 0.8) * k;
+  }
+}
 function writeLamps(car) {
   const col = car.lamps.geometry.attributes.color, arr = col.array, b = car.brakeLight.intensity, r = car.rainLight.intensity;
-  for (let q = 0; q < 2; q++) setLamp(arr, q, 0.35 + 0.65 * b, 0.03 + 0.12 * b, 0.03 + 0.05 * b, 0.9, 0.26 * b);
-  const w = r > 0.5 ? 0.5 : 0;
-  setLamp(arr, 2, 0.4 + 0.6 * r, 0.04 + w, 0.04 + w, 0.9, 0.3 * r);
-  // quad 3: boost exhaust blue-gold flame core
+  for (let q = 0; q < 2; q++) setLamp(arr, q, 0.35 + 0.65 * b, 0.03 + 0.12 * b, 0.03 + 0.05 * b, 0.95, 0.5 * b);
+  const w = r > 0.5 ? 0.5 : 0, c = Math.max(r, car.anim.ers || 0);
+  setLamp(arr, 2, 0.4 + 0.6 * c, 0.04 + w, 0.04 + w, 0.95, 0.6 * c);
+  // slots 8, 9: endplate LED strips. A dim red marker line, bright under braking, flashing with the rain light
+  const s = Math.max(b, r);
+  for (let q = 8; q < 10; q++) setLamp(arr, q, 0.2 + 0.8 * s, 0.015 + 0.07 * s, 0.015 + 0.04 * s, 0.9, 0.34 * s);
+  // slots 10..13: painted calipers behind the spokes (unlit, so kept dark)
+  for (let q = 10; q < 14; q++) setLamp(arr, q, 0.15, 0.012, 0.01, 1, 0);
+  // slot 3 + plume 14, 15: boost exhaust, white-gold at the mouth, blue sheath behind it
   const bg = car.anim.boostGlow || 0;
   if (bg > 0.02) {
-    const fl = 0.82 + 0.18 * Math.sin(car.anim.t * 48);
-    setLamp(arr, 3, 0.95 * bg * fl, 0.65 * bg * fl, 1.0 * bg * fl, 0.85 * bg, 0.32 * bg);
+    const fl = 0.82 + 0.18 * Math.sin(car.anim.t * 48), fl2 = 0.85 + 0.15 * Math.sin(car.anim.t * 71 + 1.3);
+    setLamp(arr, 3, 1.0 * fl, 0.72 * fl, 0.42 * fl, 0.95 * bg, 0.42 * bg);
+    for (let q = 14; q < 16; q++) setPlume(arr, q, bg * fl2);
   } else {
     setLamp(arr, 3, 0, 0, 0, 0, 0);
+    for (let q = 14; q < 16; q++) setLamp(arr, q, 0, 0, 0, 0, 0);
   }
   // quads 4..7: heated carbon brake rotors glowing deep orange-red through the wheel spokes
   const bh = car.anim.brakeHeat || 0;
   if (bh > 0.18) {
     const k = clamp((bh - 0.18) / 0.82, 0, 1);
-    const rr = 0.85 * k + 0.15 * k * k, gg = 0.24 * k * k, bb = 0.03 * k * k;
-    for (let q = 4; q < 8; q++) setLamp(arr, q, rr, gg, bb, 0.72 * k, 0.22 * k);
+    const rr = 0.8 * k + 0.45 * k * k, gg = 0.36 * k * k, bb = 0.05 * k * k * k;
+    for (let q = 4; q < 8; q++) setLamp(arr, q, rr, gg, bb, 0.95 * Math.min(1, k * 2.5), 0.3 * k);
   } else {
     for (let q = 4; q < 8; q++) setLamp(arr, q, 0, 0, 0, 0, 0);
   }
@@ -1262,7 +1358,7 @@ export function disposeCar(car) {
 /**
  * Give paint and wheels the track's environment map explicitly. three replaces a material's own envMapIntensity with the
  * scene-wide environmentIntensity when material.envMap is null; the world fill is kept low (~0.2) for contrast, while the
- * paint keeps its own reflection strength (bodyMat 0.45, wheelMat 0.45). Pass null to fall back to scene.environment.
+ * paint keeps its own reflection strength (bodyMat 0.55, wheelMat 0.52). Pass null to fall back to scene.environment.
  */
 export function setCarEnv(tex) {
   bodyMat.envMap = wheelMat.envMap = decalMat.envMap = tex || null; // the renderer notices the envMap swap itself (no needsUpdate / recompile churn)
